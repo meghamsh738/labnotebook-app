@@ -11,6 +11,7 @@ import { cacheFile, deleteCachedFile, deleteCachedFileFromScope, getCachedFile, 
 import { writeFileToCache, restoreCacheHandle, ensureCacheDir, pickCacheDir, clearCacheHandle } from './fileCache'
 import { GuidedTutorial, type TutorialStep } from './GuidedTutorial'
 import './App.css'
+import './experience.css'
 import './App.final.css'
 import logoMark from './assets/logo.svg'
 import { sampleData, seedVersion } from './data/sampleData'
@@ -5383,7 +5384,7 @@ function App() {
   }
 
   return (
-    <div ref={appBgRef} className={`app-bg ${isSuiteShell ? 'suite-shell' : ''}`}>
+    <div ref={appBgRef} className={`app-bg lab-notebook-app ${isSuiteShell ? 'suite-shell' : ''}`}>
       <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
         <Sidebar
           labs={sampleData.labs}

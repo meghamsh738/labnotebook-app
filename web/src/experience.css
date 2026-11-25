@@ -1,0 +1,53 @@
+.lab-notebook-app {
+  --tool-accent: #38634b;
+}
+
+.lab-notebook-app .app-shell {
+  transition: grid-template-columns 180ms ease-out;
+}
+
+.lab-notebook-app .panel.sidebar {
+  transition: width 180ms ease-out, padding 180ms ease-out, border-color 180ms ease-out;
+}
+
+.lab-notebook-app .sidebar-collapse-button {
+  color: var(--tool-accent);
+}
+
+.lab-notebook-app :is(.sidebar-search-reference, .sidebar-calendar-toggle, .entry-browser-item) {
+  transition: color 160ms ease-out, background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out;
+}
+
+.lab-notebook-app :is(.sidebar-search-reference, .sidebar-calendar-toggle):focus-visible,
+.lab-notebook-app .editor-actions button:focus-visible,
+.lab-notebook-app .entry-browser-item:focus-visible {
+  outline: 3px solid color-mix(in srgb, var(--tool-accent) 32%, transparent);
+  outline-offset: 2px;
+}
+
+.lab-notebook-app .entry-browser-item.active {
+  border-color: color-mix(in srgb, var(--tool-accent) 26%, #d7e2dc);
+  background: #eef5ef;
+}
+
+.lab-notebook-app .editor-actions :is(.accent, [data-testid='entry-save']) {
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--tool-accent) 20%, transparent);
+}
+
+.lab-notebook-app .editor-actions button {
+  transition: color 160ms ease-out, background-color 160ms ease-out, border-color 160ms ease-out, box-shadow 160ms ease-out, transform 160ms ease-out;
+}
+
+.lab-notebook-app .editor-actions button:not(:disabled):active {
+  transform: translateY(1px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lab-notebook-app *,
+  .lab-notebook-app *::before,
+  .lab-notebook-app *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
