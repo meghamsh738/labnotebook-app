@@ -6440,6 +6440,7 @@ function Sidebar({
                         className={`entry-item ${selectedEntryId === e.id ? 'active' : ''}`}
                     onClick={() => { onSelectEntry(e.id); onCloseMobile() }}
                         data-testid={`entry-list-item-${e.id}`}
+                        data-workspace-entry-date={e.dateBucket}
                         style={{ '--row-index': index } as React.CSSProperties}
                       >
                         <div>
