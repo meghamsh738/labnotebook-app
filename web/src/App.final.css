@@ -4597,3 +4597,494 @@ body [data-testid='sync-pane'] .sync-diagnostics > summary > .status-chip {
 .local-workspace-pane > .connected-card {
   overflow: visible !important;
 }
+
+/* EasyLab Next notebook interior
+   Daily writing gets the visual lead. The navigation reads as a compact lab
+   index, while the entry itself behaves like a generous sheet of paper. */
+body .lab-notebook-app.suite-shell {
+  --el-canvas: #f5f5ee;
+  --el-sidebar: #0e4540;
+  --el-paper: #fffef9;
+  --el-paper-warm: #fffef9;
+  --el-ink: #17322e;
+  --el-muted: #60716b;
+  --el-subtle: #7d8b84;
+  --el-line: #d7dfd8;
+  --el-line-strong: #bbc9c1;
+  --el-green: #076453;
+  --el-green-hover: #064e42;
+  --el-green-soft: #dff0e5;
+  --el-sidebar-width: 296px;
+  --el-header-height: 188px;
+  padding: 0 !important;
+  background:
+    linear-gradient(rgba(12, 72, 65, .025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(12, 72, 65, .025) 1px, transparent 1px),
+    var(--el-canvas) !important;
+  background-size: 30px 30px !important;
+}
+
+body .lab-notebook-app.suite-shell > .app-shell {
+  gap: 0 !important;
+  height: calc(100dvh - var(--easylab-suite-shell-offset, 0px)) !important;
+  background: transparent !important;
+}
+
+body .lab-notebook-app.suite-shell > .app-shell > .sidebar {
+  border-right: 1px solid rgba(237, 250, 242, .16) !important;
+  background:
+    linear-gradient(rgba(197, 239, 218, .04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(197, 239, 218, .04) 1px, transparent 1px),
+    linear-gradient(180deg, #104b45, #0b3935) !important;
+  background-size: 28px 28px, 28px 28px, 100% 100% !important;
+  color: #f4fbf6 !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar-header {
+  min-height: 60px !important;
+  padding: 10px 16px !important;
+  border-color: rgba(235, 248, 240, .13) !important;
+  background: rgba(0, 35, 32, .18) !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar-header .brand-row {
+  display: none !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar-header-actions {
+  width: 100% !important;
+  justify-content: space-between !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar-header-actions::before {
+  content: 'Notebook index';
+  font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #bde8cf;
+}
+
+body .lab-notebook-app.suite-shell .sidebar-header-actions :is(button, .pill) {
+  border-color: rgba(235, 248, 240, .2) !important;
+  background: rgba(255, 255, 255, .06) !important;
+  color: #f4fbf6 !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar-content {
+  gap: 13px !important;
+  padding: 14px 14px 22px !important;
+  scrollbar-color: rgba(220, 244, 230, .38) transparent !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar :is(.section-title, .muted, .tiny, p, label) {
+  color: #c4d9d1 !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .connected-mode-toggle {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 6px !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .connected-mode-toggle .pill {
+  grid-template-columns: 20px 1fr !important;
+  min-height: 42px !important;
+  border: 1px solid rgba(235, 248, 240, .14) !important;
+  border-radius: 9px !important;
+  background: rgba(255, 255, 255, .045) !important;
+  color: #dfeee7 !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .connected-mode-toggle .pill:hover {
+  background: rgba(255, 255, 255, .1) !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .connected-mode-toggle .pill.active-pill {
+  border-color: #bce998 !important;
+  background: #bce998 !important;
+  color: #103f38 !important;
+  box-shadow: 0 7px 20px rgba(0, 24, 21, .22) !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar :is(.search-box, .tag-filter-trigger, .calendar, .entry-item) {
+  border-color: rgba(235, 248, 240, .16) !important;
+  background: rgba(255, 255, 255, .055) !important;
+  color: #f4fbf6 !important;
+  box-shadow: none !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .sidebar-search-reference {
+  border-color: rgba(235, 248, 240, .2) !important;
+  background: rgba(255, 255, 255, .08) !important;
+  color: #f4fbf6 !important;
+  box-shadow: none !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .sidebar-search-reference::before {
+  color: #bde8cf !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar :is(input, select) {
+  color: #f4fbf6 !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar input::placeholder {
+  color: #c4d9d1 !important;
+  opacity: 1 !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .tag-filter-trigger > span,
+body .lab-notebook-app.suite-shell .sidebar .tag-filter-title .title-sm,
+body .lab-notebook-app.suite-shell .sidebar .calendar-month,
+body .lab-notebook-app.suite-shell .sidebar .calendar-weekdays,
+body .lab-notebook-app.suite-shell .sidebar .sidebar-calendar-toggle {
+  color: #e7f4ed !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .sidebar-calendar-toggle:hover,
+body .lab-notebook-app.suite-shell .sidebar .calendar-nav button:hover {
+  color: #ffffff !important;
+  background: rgba(255, 255, 255, .11) !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .calendar-nav button {
+  border-color: rgba(235, 248, 240, .22) !important;
+  background: rgba(255, 255, 255, .06) !important;
+  color: #e7f4ed !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .calendar-day.outside {
+  color: #92b3a7 !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .entry-item .muted,
+body .lab-notebook-app.suite-shell .sidebar .entry-item .tiny {
+  color: #c4d9d1 !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .quick-actions .accent {
+  min-height: 42px !important;
+  border-color: #bce998 !important;
+  background: #bce998 !important;
+  color: #103f38 !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar-section {
+  border-color: rgba(235, 248, 240, .12) !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .calendar-day {
+  color: #d6e7df !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .calendar-day:is(.today, .selected) {
+  background: #bce998 !important;
+  color: #103f38 !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .entry-item {
+  min-height: 64px !important;
+  padding: 10px 11px !important;
+  border-radius: 9px !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .entry-item.active {
+  border-color: rgba(188, 233, 152, .55) !important;
+  background: rgba(188, 233, 152, .14) !important;
+  box-shadow: inset 3px 0 #bce998 !important;
+}
+
+body .lab-notebook-app.suite-shell .sidebar .entry-item :is(.title-sm, strong) {
+  color: #f7fbf8 !important;
+}
+
+body .lab-notebook-app.suite-shell > .app-shell > main.editor {
+  position: relative !important;
+  padding: 0 !important;
+  background: transparent !important;
+}
+
+body .lab-notebook-app.suite-shell .editor-header {
+  margin: 0 !important;
+  padding: 24px clamp(28px, 4vw, 64px) 0 !important;
+  border: 0 !important;
+  background: rgba(250, 250, 245, .94) !important;
+  backdrop-filter: blur(16px) !important;
+  box-shadow: 0 1px 0 var(--el-line) !important;
+}
+
+body .lab-notebook-app.suite-shell .editor-header-inner {
+  max-width: 1280px !important;
+  margin: 0 auto !important;
+}
+
+body .lab-notebook-app.suite-shell .breadcrumb-row {
+  min-height: 38px !important;
+  margin: 0 0 9px !important;
+  color: var(--el-muted) !important;
+}
+
+body .lab-notebook-app.suite-shell .breadcrumbs > span:first-child,
+body .lab-notebook-app.suite-shell .breadcrumbs > span:nth-child(2) {
+  display: none !important;
+}
+
+body .lab-notebook-app.suite-shell .journal-page-title {
+  display: flex !important;
+  align-items: flex-end !important;
+  min-height: 76px !important;
+  padding: 0 !important;
+}
+
+body .lab-notebook-app.suite-shell .journal-page-title p {
+  margin: 0 0 4px !important;
+  color: #28715f !important;
+  font-size: 12px !important;
+  font-weight: 650 !important;
+  letter-spacing: .09em !important;
+  text-transform: uppercase !important;
+}
+
+body .lab-notebook-app.suite-shell .journal-page-title h1 {
+  margin: 0 !important;
+  color: #173a35 !important;
+  font: 400 clamp(38px, 4vw, 58px)/.98 'Iowan Old Style', 'Palatino Linotype', Georgia, serif !important;
+  letter-spacing: -.042em !important;
+}
+
+body .lab-notebook-app.suite-shell .journal-page-status {
+  margin-bottom: 5px !important;
+}
+
+body .lab-notebook-app.suite-shell .entry-metadata-summary {
+  margin: 11px 0 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--el-muted) !important;
+}
+
+body .lab-notebook-app.suite-shell .meta-row {
+  display: none !important;
+}
+
+body .lab-notebook-app.suite-shell .editor-tabs {
+  gap: 24px !important;
+  margin: 15px 0 0 !important;
+  border: 0 !important;
+}
+
+body .lab-notebook-app.suite-shell .editor-tabs .tab-button {
+  min-height: 45px !important;
+  padding: 0 1px !important;
+  border: 0 !important;
+  border-bottom: 3px solid transparent !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--el-muted) !important;
+}
+
+body .lab-notebook-app.suite-shell .editor-tabs .tab-button.active {
+  border-color: var(--el-green) !important;
+  color: var(--el-green) !important;
+}
+
+body .lab-notebook-app.suite-shell .editor-workspace,
+body .lab-notebook-app.suite-shell .editor-workspace.context-collapsed,
+body .lab-notebook-app.suite-shell .editor-workspace.workbook-active {
+  display: block !important;
+  padding: 28px clamp(28px, 4vw, 64px) 56px !important;
+  overflow: auto !important;
+  background: transparent !important;
+}
+
+body .lab-notebook-app.suite-shell .entry-browser-rail {
+  display: none !important;
+}
+
+body .lab-notebook-app.suite-shell .editor-main-stack {
+  width: min(100%, 1120px) !important;
+  min-height: calc(100dvh - var(--el-header-height) - var(--easylab-suite-shell-offset, 0px) - 54px) !important;
+  margin: 0 auto !important;
+  padding: clamp(30px, 4.5vw, 64px) clamp(34px, 6vw, 84px) 70px !important;
+  border: 1px solid #d5ddd6 !important;
+  border-radius: 4px 4px 16px 16px !important;
+  background:
+    linear-gradient(90deg, transparent 54px, rgba(178, 85, 70, .13) 55px, transparent 56px),
+    repeating-linear-gradient(180deg, transparent 0, transparent 31px, rgba(41, 96, 78, .055) 32px),
+    var(--el-paper-warm) !important;
+  box-shadow: 0 18px 48px rgba(26, 56, 46, .10), 0 2px 6px rgba(26, 56, 46, .05) !important;
+}
+
+body .lab-notebook-app.suite-shell .entry-empty-state {
+  position: relative !important;
+  display: grid !important;
+  grid-template-columns: 112px minmax(0, 1fr) !important;
+  align-items: center !important;
+  gap: 28px !important;
+  width: min(100%, 760px) !important;
+  min-height: 290px !important;
+  margin: clamp(30px, 8vh, 88px) auto 0 !important;
+  padding: 34px 38px !important;
+  overflow: hidden !important;
+  border: 1px solid #c9d9cf !important;
+  border-radius: 18px !important;
+  background: linear-gradient(135deg, #f3faef, #e1f1e7) !important;
+  box-shadow: 0 14px 40px rgba(22, 70, 56, .10) !important;
+  text-align: left !important;
+}
+
+body .lab-notebook-app.suite-shell .entry-empty-state::after {
+  position: absolute;
+  right: -42px;
+  bottom: -66px;
+  width: 210px;
+  height: 210px;
+  border: 28px solid rgba(7, 100, 83, .06);
+  border-radius: 50%;
+  content: '';
+}
+
+body .lab-notebook-app.suite-shell .entry-empty-icon {
+  position: relative !important;
+  z-index: 1 !important;
+  display: grid !important;
+  width: 112px !important;
+  height: 130px !important;
+  place-items: center !important;
+  border: 1px solid #a7c7b5 !important;
+  border-radius: 8px 18px 18px 8px !important;
+  background:
+    repeating-linear-gradient(180deg, transparent 0, transparent 20px, rgba(7, 100, 83, .09) 21px),
+    #fffdf5 !important;
+  box-shadow: 8px 10px 0 rgba(7, 100, 83, .09) !important;
+  color: var(--el-green) !important;
+  transform: rotate(-2deg) !important;
+}
+
+body .lab-notebook-app.suite-shell .entry-empty-icon .ui-icon {
+  width: 48px !important;
+  height: 48px !important;
+}
+
+body .lab-notebook-app.suite-shell .entry-empty-state h2 {
+  margin: 0 0 7px !important;
+  color: #173a35 !important;
+  font: 400 clamp(26px, 2.6vw, 36px)/1.08 'Iowan Old Style', Georgia, serif !important;
+  letter-spacing: -.025em !important;
+}
+
+body .lab-notebook-app.suite-shell .entry-empty-state p {
+  margin: 0 !important;
+  color: #577168 !important;
+  font-size: 15px !important;
+}
+
+body .lab-notebook-app.suite-shell .entry-empty-actions {
+  z-index: 1 !important;
+  grid-column: 2 !important;
+  justify-content: flex-start !important;
+  margin-top: 6px !important;
+}
+
+body .lab-notebook-app.suite-shell .entry-empty-actions button {
+  min-height: 42px !important;
+  border-radius: 9px !important;
+}
+
+body .lab-notebook-app.suite-shell .entry-empty-actions .accent {
+  padding-inline: 20px !important;
+}
+
+body .lab-notebook-app.suite-shell .blocks:not(:has(.entry-empty-state)) {
+  color: #213c35 !important;
+  font-family: 'Iowan Old Style', Georgia, serif !important;
+  font-size: 18px !important;
+  line-height: 1.78 !important;
+}
+
+body .lab-notebook-app.suite-shell .blocks :is(h1, h2) {
+  color: #173a35 !important;
+  font-family: 'Iowan Old Style', Georgia, serif !important;
+  letter-spacing: -.025em !important;
+}
+
+body .lab-notebook-app.suite-shell :is(.editor-card, .files-card, .details-card, .workbook-shell) {
+  border-color: #d6ded7 !important;
+  background: rgba(255, 254, 249, .92) !important;
+}
+
+@media (max-width: 1023px) {
+  body .lab-notebook-app.suite-shell {
+    --el-sidebar-width: 64px;
+    --el-header-height: 174px;
+  }
+
+  body .lab-notebook-app.suite-shell .editor-header {
+    padding-inline: 24px !important;
+  }
+
+  body .lab-notebook-app.suite-shell .journal-page-title h1 {
+    font-size: clamp(36px, 7vw, 50px) !important;
+  }
+}
+
+@media (max-width: 720px) {
+  body .lab-notebook-app.suite-shell {
+    --el-header-height: 220px;
+  }
+
+  body .lab-notebook-app.suite-shell .editor-header {
+    padding: 14px 16px 0 !important;
+  }
+
+  body .lab-notebook-app.suite-shell .journal-page-title {
+    min-height: 60px !important;
+  }
+
+  body .lab-notebook-app.suite-shell .journal-page-title h1 {
+    font-size: 37px !important;
+  }
+
+  body .lab-notebook-app.suite-shell .journal-page-status,
+  body .lab-notebook-app.suite-shell .entry-metadata-summary {
+    display: none !important;
+  }
+
+  body .lab-notebook-app.suite-shell .editor-tabs {
+    gap: 17px !important;
+    overflow-x: auto !important;
+  }
+
+  body .lab-notebook-app.suite-shell .editor-workspace {
+    padding: 14px 12px 36px !important;
+  }
+
+  body .lab-notebook-app.suite-shell .editor-main-stack {
+    min-height: calc(100dvh - var(--el-header-height) - var(--easylab-suite-shell-offset, 0px)) !important;
+    padding: 24px 18px 42px !important;
+    background: var(--el-paper-warm) !important;
+  }
+
+  body .lab-notebook-app.suite-shell .entry-empty-state {
+    grid-template-columns: 76px minmax(0, 1fr) !important;
+    gap: 18px !important;
+    min-height: 246px !important;
+    margin-top: 24px !important;
+    padding: 24px 20px !important;
+  }
+
+  body .lab-notebook-app.suite-shell .entry-empty-icon {
+    width: 76px !important;
+    height: 94px !important;
+  }
+
+  body .lab-notebook-app.suite-shell .entry-empty-icon .ui-icon {
+    width: 34px !important;
+    height: 34px !important;
+  }
+
+  body .lab-notebook-app.suite-shell .entry-empty-actions {
+    grid-column: 1 / -1 !important;
+    flex-wrap: wrap !important;
+  }
+}

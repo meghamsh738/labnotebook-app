@@ -468,7 +468,9 @@ function markdownTable(rows) {
 
 await fs.mkdir(screenshotDir, { recursive: true })
 
-const browser = await chromium.launch()
+const browser = await chromium.launch({
+  executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH || undefined,
+})
 const results = []
 const screenshotGroups = new Map()
 

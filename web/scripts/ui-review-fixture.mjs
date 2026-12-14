@@ -1,5 +1,6 @@
 const ACCOUNT_ID = 'local-workspace'
 const ACCOUNT_PREFIX = `labnote.account.${ACCOUNT_ID}`
+const LOCAL_ACCOUNT_PREFIX = 'labnote.account.local-primary-v1'
 const SEED_VERSION = '2026-01-17-daily-entry'
 
 const pad = (value) => String(value).padStart(2, '0')
@@ -524,6 +525,14 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       lastSeenAt: today.timestamp,
       appVersion: 'review',
     }),
+  }
+
+  // The same fictional notebook must be available on the normal offline route,
+  // whose durable scope is intentionally different from the review Drive user.
+  for (const [key, value] of Object.entries(storage)) {
+    if (key.startsWith(`${ACCOUNT_PREFIX}.`)) {
+      storage[key.replace(ACCOUNT_PREFIX, LOCAL_ACCOUNT_PREFIX)] = value
+    }
   }
 
   return {
