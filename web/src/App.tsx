@@ -13,6 +13,7 @@ import { GuidedTutorial, type TutorialStep } from './GuidedTutorial'
 import './App.css'
 import './experience.css'
 import './App.final.css'
+import './FocusSuite.css'
 import logoMark from './assets/logo.svg'
 import { sampleData, seedVersion } from './data/sampleData'
 import type {
@@ -118,6 +119,8 @@ const dateOnly = new Intl.DateTimeFormat('en-US', {
   day: 'numeric',
   year: 'numeric',
 })
+const dateDay = new Intl.DateTimeFormat('en-US', { day: '2-digit' })
+const dateMonth = new Intl.DateTimeFormat('en-US', { month: 'short' })
 
 const APP_NAME = 'Easylab'
 const APP_OWNER = 'Meghamsh Teja'
@@ -5627,6 +5630,8 @@ function App() {
             onConsumeAutoEdit={() => setAutoEditEntryId(null)}
             onExportExperiment={exportExperiment}
             onOpenMobileNav={() => setMobileSidebarOpen(true)}
+            onCreateEntryForDate={handleCreateEntryForDate}
+            todayDateBucket={todaySeed}
           />
         )}
       </div>
@@ -5853,6 +5858,7 @@ function Sidebar({
   const sidebarModeClass = isEntriesMode ? 'sidebar-mode-entries' : isProtocolsMode ? 'sidebar-mode-protocols' : 'sidebar-mode-connected'
   const [calendarExpanded, setCalendarExpanded] = useState(() => {
     if (typeof window === 'undefined') return true
+    if (new URLSearchParams(window.location.search).has('easylabModule')) return false
     return !window.matchMedia('(min-width: 1024px) and (max-height: 680px)').matches
   })
   const calendarLabel = useMemo(() => {
@@ -5892,7 +5898,10 @@ function Sidebar({
 
   useEffect(() => {
     const query = window.matchMedia('(min-width: 1024px) and (max-height: 680px)')
-    const handleChange = (event: MediaQueryListEvent) => setCalendarExpanded(!event.matches)
+    const handleChange = (event: MediaQueryListEvent) => {
+      if (new URLSearchParams(window.location.search).has('easylabModule')) return
+      setCalendarExpanded(!event.matches)
+    }
 
     query.addEventListener('change', handleChange)
     return () => query.removeEventListener('change', handleChange)
@@ -6028,8 +6037,8 @@ function Sidebar({
               className={`pill soft ${isEntriesMode ? 'active-pill' : ''}`}
               type="button"
               role="tab"
-              aria-label="Today"
-              title="Today"
+              aria-label="Entries"
+              title="Entries"
               aria-selected={isEntriesMode}
               onClick={() => {
                 onModeChange('entries')
@@ -6038,7 +6047,7 @@ function Sidebar({
               }}
             >
               <UiIcon name="note" />
-              <span>Today</span>
+              <span>Entries</span>
             </button>
             <button
               className={`pill soft ${isProtocolsMode ? 'active-pill' : ''}`}
@@ -6369,21 +6378,21 @@ function Sidebar({
                       )
                     })}
                   </div>
-                  {selectedDate && !selectedDateHasEntry && (
-                    <div className="calendar-create">
-                      <div className="muted tiny">No entry for {selectedDateLabel} yet.</div>
-                      <button
-                        className="accent"
-                        type="button"
-                        onClick={() => { onCreateEntryForDate(selectedDate); onCloseMobile() }}
-                        data-testid="calendar-create-entry"
-                      >
-                        <span className="icon"><UiIcon name="plus" /></span>
-                        Add entry for {selectedDateLabel}
-                      </button>
-                    </div>
-                  )}
                 </div>
+                {selectedDate && !selectedDateHasEntry && (
+                  <div className="calendar-create">
+                    <div className="muted tiny">No entry for {selectedDateLabel} yet.</div>
+                    <button
+                      className="accent"
+                      type="button"
+                      onClick={() => { onCreateEntryForDate(selectedDate); onCloseMobile() }}
+                      data-testid="calendar-create-entry"
+                    >
+                      <span className="icon"><UiIcon name="plus" /></span>
+                      Add entry for {selectedDateLabel}
+                    </button>
+                  </div>
+                )}
                 <div className="calendar-range">
                   <label className="field">
                     <span className="muted tiny">From</span>
@@ -6443,8 +6452,12 @@ function Sidebar({
                         data-workspace-entry-date={e.dateBucket}
                         style={{ '--row-index': index } as React.CSSProperties}
                       >
-                        <div>
-                          <div className="title-sm">{e.title}</div>
+                        <time className="entry-date-marker" dateTime={e.dateBucket}>
+                          <strong>{dateDay.format(new Date(e.createdDatetime))}</strong>
+                          <small>{dateMonth.format(new Date(e.createdDatetime))}</small>
+                        </time>
+                        <div className="entry-main-copy">
+                          <div className="title-sm">{e.title?.trim() || (e.isDaily ? 'Daily note' : 'Untitled entry')}</div>
                           <p className="muted tiny">{dateOnly.format(new Date(e.createdDatetime))}</p>
                         </div>
                         <div className="entry-signal-row">
@@ -6818,6 +6831,8 @@ interface EditorPaneProps {
   onConsumeAutoEdit: () => void
   onExportExperiment: (experimentId: string, format: 'markdown' | 'pdf') => Promise<void>
   onOpenMobileNav: () => void
+  onCreateEntryForDate: (dateBucket: string) => void
+  todayDateBucket: string
 }
 
 interface ProtocolPaneProps {
@@ -6868,6 +6883,8 @@ function EditorPane({
   onConsumeAutoEdit,
   onExportExperiment,
   onOpenMobileNav,
+  onCreateEntryForDate,
+  todayDateBucket,
 }: EditorPaneProps) {
   const [exporting, setExporting] = useState(false)
   const [isEditing, setIsEditing] = useState(false)
@@ -7342,7 +7359,7 @@ function EditorPane({
             <div className="breadcrumbs">
               <span>Notebook</span>
               <span>/</span>
-              <span>{entry.isDaily ? 'Today' : project?.title ?? 'Entry'}</span>
+              <span>{entry.isDaily ? (entry.dateBucket === todayDateBucket ? 'Today' : 'Daily entry') : project?.title ?? 'Entry'}</span>
               <span className="pill soft" data-testid="entry-date-bucket">{entry.dateBucket}</span>
               <span className={`status-chip ${syncing || hasWork ? 'warning' : 'success'}`} data-testid="sync-status-chip">
                 {syncing ? 'Syncing' : failedCount ? `${failedCount} failed` : pendingCount ? `${pendingCount} queued` : syncedLabel}
@@ -7350,6 +7367,16 @@ function EditorPane({
             </div>
 
             <div className="editor-actions">
+              <button
+                className="accent icon-btn new-entry-action"
+                type="button"
+                onClick={() => onCreateEntryForDate(todayDateBucket)}
+                title="Open today’s entry for writing"
+                data-testid="new-entry-action"
+              >
+                <span className="icon"><UiIcon name="plus" /></span>
+                New entry
+              </button>
               <div className={`entry-more-menu ${entryMenuOpen ? 'open' : ''}`}>
                 <button
                   className="ghost icon-btn"
@@ -7364,6 +7391,15 @@ function EditorPane({
                   More
                 </button>
                 {entryMenuOpen && <div className="entry-more-popover" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="browse-entries-action"
+                    onClick={() => { setTabsViewOpen(true); setEntryMenuOpen(false) }}
+                  >
+                    <UiIcon name="list" />
+                    Browse entries
+                  </button>
                   <button type="button" role="menuitem" onClick={() => { setActiveTab('details'); setEntryMenuOpen(false) }}>
                     <UiIcon name="tag" />
                     Details
@@ -7431,12 +7467,7 @@ function EditorPane({
                   />
                 </div>}
               </div>
-              {!isEditing ? (
-                <button className="accent icon-btn" onClick={() => setIsEditing(true)} data-testid="edit-note-btn">
-                  <span className="icon"><UiIcon name="edit" /></span>
-                  Edit
-                </button>
-              ) : (
+              {isEditing ? (
                 <div className="edit-actions">
                   <button
                     className="ghost icon-btn"
@@ -7455,7 +7486,12 @@ function EditorPane({
                     Save
                   </button>
                 </div>
-              )}
+              ) : hasNoteContent ? (
+                <button className="accent icon-btn" onClick={() => setIsEditing(true)} data-testid="edit-note-btn">
+                  <span className="icon"><UiIcon name="edit" /></span>
+                  Edit
+                </button>
+              ) : null}
             </div>
           </div>
           <div className="journal-page-title" data-testid="journal-page-title">
