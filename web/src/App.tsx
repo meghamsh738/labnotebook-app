@@ -6444,6 +6444,10 @@ function Sidebar({
                     const image = imageByEntry.get(e.id)
                     const imageUrl = image ? attachmentUrls[image.id] ?? image.thumbnail : undefined
                     const pill = getEntryPill(e)
+                    const title = e.title?.trim()
+                    const displayTitle = !title || title === dateOnly.format(new Date(e.createdDatetime)) || title === "Today's Entry"
+                      ? pill.label === 'Entry' ? (e.isDaily ? 'Daily note' : 'Untitled entry') : pill.label
+                      : title
                     const syncLabel = signals?.failed
                       ? 'Sync failed'
                       : signals?.pending
@@ -6456,7 +6460,7 @@ function Sidebar({
                       <button
                         key={e.id}
                         className={`entry-item ${selectedEntryId === e.id ? 'active' : ''}${imageUrl ? ' has-thumbnail' : ''}`}
-                    onClick={() => { onSelectEntry(e.id); onCloseMobile() }}
+                        onClick={() => { onSelectEntry(e.id); onCloseMobile() }}
                         data-testid={`entry-list-item-${e.id}`}
                         data-workspace-entry-date={e.dateBucket}
                         style={{ '--row-index': index } as React.CSSProperties}
@@ -6467,11 +6471,11 @@ function Sidebar({
                           <small>{dateMonth.format(new Date(e.createdDatetime))}</small>
                         </time>
                         <div className="entry-main-copy">
-                          <div className="title-sm">{e.title?.trim() || (e.isDaily ? 'Daily note' : 'Untitled entry')}</div>
+                          <div className="title-sm" title={displayTitle}>{displayTitle}</div>
                           <p className="muted tiny">{dateOnly.format(new Date(e.createdDatetime))}</p>
                         </div>
                         <div className="entry-signal-row">
-                          <span className="entry-context-label">{pill.label}</span>
+                          {pill.label !== displayTitle && <span className="entry-context-label">{pill.label}</span>}
                           {signalSummary ? <span className="entry-signal summary">{signalSummary}</span> : null}
                           <span className={`entry-signal ${signals?.failed ? 'danger' : signals?.pending ? 'warning' : 'success'}`}>
                             {syncLabel}
@@ -7021,7 +7025,7 @@ function EditorPane({
       ...(entry?.projectTags ?? []),
       ...(entry?.experimentTags ?? []),
     ])
-  )
+  ).filter((tag) => tag !== project?.title)
   const visibleHeaderTags = headerTagSummary.slice(0, 2)
   const hiddenHeaderTagCount = Math.max(0, headerTagSummary.length - visibleHeaderTags.length)
   const hasNoteContent = useMemo(
