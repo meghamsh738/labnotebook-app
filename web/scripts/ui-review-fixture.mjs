@@ -43,6 +43,21 @@ function makeWorkbookData() {
   return rows
 }
 
+// Review-only visual. This is a diagram drawn for the interface fixture, not
+// a microscopy field, measurement, or user attachment.
+function makeReviewIllustration(label, hue = 165) {
+  const cells = Array.from({ length: 19 }, (_, index) => {
+    const x = 70 + ((index * 137 + 29) % 1060)
+    const y = 55 + ((index * 83 + 47) % 470)
+    const rx = 24 + ((index * 13) % 27)
+    const ry = 17 + ((index * 11) % 20)
+    const phase = index % 2 ? 300 : 350
+    return `<g transform="rotate(${phase} ${x} ${y})"><ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="hsla(${hue},55%,63%,.2)" stroke="hsla(${hue},70%,82%,.82)" stroke-width="2"/><ellipse cx="${x + 2}" cy="${y - 1}" rx="${(rx * .38).toFixed(0)}" ry="${(ry * .48).toFixed(0)}" fill="hsla(${hue - 26},90%,76%,.78)"/></g>`
+  }).join('')
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="620" viewBox="0 0 1200 620"><defs><radialGradient id="bg"><stop stop-color="#263d4d"/><stop offset="1" stop-color="#101b2c"/></radialGradient><pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse"><path d="M28 0H0V28" fill="none" stroke="#a8d4cd" stroke-opacity=".06"/></pattern></defs><rect width="1200" height="620" fill="url(#bg)"/><rect width="1200" height="620" fill="url(#grid)"/><g>${cells}</g><rect x="18" y="546" width="1164" height="56" rx="8" fill="#0c1421" fill-opacity=".9"/><text x="38" y="580" fill="#fff" font-family="Arial,sans-serif" font-size="20" font-weight="700">ILLUSTRATIVE REVIEW ART · NOT EXPERIMENTAL DATA</text><text x="1160" y="580" text-anchor="end" fill="#c7d7e5" font-family="Arial,sans-serif" font-size="14">${label}</text></svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
+}
+
 function makeEntry({
   id,
   daysAgo,
@@ -81,6 +96,8 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
   const twoDaysAgo = dateParts(referenceDate, 2)
   const fourDaysAgo = dateParts(referenceDate, 4)
   const sixDaysAgo = dateParts(referenceDate, 6)
+  const tnFIllustration = makeReviewIllustration('Interface example', 168)
+  const ifIllustration = makeReviewIllustration('Interface example', 203)
 
   const projects = [
     {
@@ -142,6 +159,13 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       'Primary microglia were stimulated with TNF for 6 hours to define a working dose before the aging cohort experiment. The 10 ng/mL condition increased Iba1 and CD68 without a marked loss of viability.',
       today.timestamp,
     ),
+    heading('review-today-observation-heading', 'Observation', today.timestamp),
+    paragraph(
+      'review-today-observation',
+      'The 50 ng/mL group showed rounded cells and lower confluence. Keep 10 ng/mL as the primary dose and repeat the high-dose condition only if a toxicity control is required.',
+      today.timestamp,
+    ),
+    { id: 'review-today-observation-image', type: 'image', attachmentId: 'review-att-cell-illustration', caption: 'Illustrative diagram · not experimental data', updatedAt: today.timestamp, updatedBy: 'reviewer' },
     heading('review-today-samples-heading', 'Samples', today.timestamp),
     {
       id: 'review-today-samples',
@@ -170,11 +194,6 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       updatedAt: today.timestamp,
       updatedBy: 'reviewer',
     },
-    heading('review-today-observation-heading', 'Observation', today.timestamp),
-    paragraph(
-      'The 50 ng/mL group showed rounded cells and lower confluence. Keep 10 ng/mL as the primary dose and repeat the high-dose condition only if a toxicity control is required.',
-      today.timestamp,
-    ),
     {
       id: 'review-today-workbook',
       type: 'workbook',
@@ -198,7 +217,7 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       content: richContent,
       projectTags: ['TNF microglia activation'],
       experimentTags: ['Cell culture', 'Immunofluorescence'],
-      linkedFiles: ['review-att-image', 'review-att-csv', 'review-att-pdf'],
+      linkedFiles: ['review-att-cell-illustration', 'review-att-image', 'review-att-csv', 'review-att-pdf'],
       referenceDate,
     }),
     makeEntry({
@@ -211,10 +230,11 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
         paragraph('review-if-aim', 'Compare Iba1 and CD68 staining between age-matched IL-17 WT and KO cortex sections.', yesterday.timestamp),
         heading('review-if-observation-heading', 'Observation', yesterday.timestamp),
         paragraph('review-if-observation', 'KO sections showed fewer CD68-high cells in layer V. Exposure and threshold settings were held constant.', yesterday.timestamp),
+        { id: 'review-if-image-block', type: 'image', attachmentId: 'review-att-if-illustration', caption: 'Illustrative diagram · not experimental data', updatedAt: yesterday.timestamp, updatedBy: 'reviewer' },
       ],
       projectTags: ['IL-17 WT KO aging project'],
       experimentTags: ['Immunofluorescence'],
-      linkedFiles: ['review-att-if-image'],
+      linkedFiles: ['review-att-if-illustration', 'review-att-if-image'],
       referenceDate,
     }),
     makeEntry({
@@ -255,6 +275,36 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
   ]
 
   const attachments = [
+    {
+      id: 'review-att-cell-illustration',
+      entryId: 'review-entry-today',
+      type: 'image',
+      filename: 'illustrative-cell-diagram-not-data.svg',
+      filesize: '8 KB',
+      bytes: 8192,
+      storagePath: 'review/illustrations/cell-diagram-not-data.svg',
+      contentType: 'image/svg+xml',
+      mimeType: 'image/svg+xml',
+      thumbnail: tnFIllustration,
+      syncStatus: 'local',
+      createdAt: today.timestamp,
+      updatedAt: today.timestamp,
+    },
+    {
+      id: 'review-att-if-illustration',
+      entryId: 'review-entry-if',
+      type: 'image',
+      filename: 'illustrative-staining-diagram-not-data.svg',
+      filesize: '8 KB',
+      bytes: 8192,
+      storagePath: 'review/illustrations/staining-diagram-not-data.svg',
+      contentType: 'image/svg+xml',
+      mimeType: 'image/svg+xml',
+      thumbnail: ifIllustration,
+      syncStatus: 'local',
+      createdAt: yesterday.timestamp,
+      updatedAt: yesterday.timestamp,
+    },
     {
       id: 'review-att-image',
       entryId: 'review-entry-today',

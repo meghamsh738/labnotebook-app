@@ -13,6 +13,7 @@ import { GuidedTutorial, type TutorialStep } from './GuidedTutorial'
 import './App.css'
 import './experience.css'
 import './App.final.css'
+import './NotebookFocus.css'
 import './FocusSuite.css'
 import logoMark from './assets/logo.svg'
 import { sampleData, seedVersion } from './data/sampleData'
@@ -5395,6 +5396,8 @@ function App() {
           experiments={experiments}
           entries={filteredEntries}
           allEntries={entryList}
+          attachments={attachmentsStore}
+          attachmentUrls={attachmentUrls}
           entrySignals={sidebarEntrySignals}
           selectedEntryId={selectedEntryId}
           entrySearchQuery={entrySearchQuery}
@@ -5756,6 +5759,8 @@ interface SidebarProps {
   experiments: Experiment[]
   entries: Entry[]
   allEntries: Entry[]
+  attachments: Attachment[]
+  attachmentUrls: Record<string, string>
   entrySignals: Record<string, SidebarEntrySignal>
   selectedEntryId: string
   entrySearchQuery: string
@@ -5806,6 +5811,8 @@ function Sidebar({
   experiments,
   entries,
   allEntries,
+  attachments,
+  attachmentUrls,
   entrySignals,
   selectedEntryId,
   entrySearchQuery,
@@ -5849,6 +5856,10 @@ function Sidebar({
   mobileOpen,
   onCloseMobile,
 }: SidebarProps) {
+  const imageByEntry = new Map<string, Attachment>()
+  for (const attachment of attachments) {
+    if (attachment.type === 'image' && !imageByEntry.has(attachment.entryId)) imageByEntry.set(attachment.entryId, attachment)
+  }
   const activeLab = labs[0]
   const entrySearchRef = useRef<HTMLInputElement | null>(null)
   const projectLookup = useMemo(() => new Map(projects.map((p) => [p.id, p])), [projects])
@@ -5856,11 +5867,7 @@ function Sidebar({
   const isEntriesMode = mode === 'entries'
   const isProtocolsMode = mode === 'protocols'
   const sidebarModeClass = isEntriesMode ? 'sidebar-mode-entries' : isProtocolsMode ? 'sidebar-mode-protocols' : 'sidebar-mode-connected'
-  const [calendarExpanded, setCalendarExpanded] = useState(() => {
-    if (typeof window === 'undefined') return true
-    if (new URLSearchParams(window.location.search).has('easylabModule')) return false
-    return !window.matchMedia('(min-width: 1024px) and (max-height: 680px)').matches
-  })
+  const [calendarExpanded, setCalendarExpanded] = useState(false)
   const calendarLabel = useMemo(() => {
     return new Intl.DateTimeFormat('en-US', { month: 'long', year: 'numeric' }).format(calendarMonth)
   }, [calendarMonth])
@@ -6434,6 +6441,8 @@ function Sidebar({
                   )}
                   {entries.map((e, index) => {
                     const signals = entrySignals[e.id]
+                    const image = imageByEntry.get(e.id)
+                    const imageUrl = image ? attachmentUrls[image.id] ?? image.thumbnail : undefined
                     const pill = getEntryPill(e)
                     const syncLabel = signals?.failed
                       ? 'Sync failed'
@@ -6446,12 +6455,13 @@ function Sidebar({
                     return (
                       <button
                         key={e.id}
-                        className={`entry-item ${selectedEntryId === e.id ? 'active' : ''}`}
+                        className={`entry-item ${selectedEntryId === e.id ? 'active' : ''}${imageUrl ? ' has-thumbnail' : ''}`}
                     onClick={() => { onSelectEntry(e.id); onCloseMobile() }}
                         data-testid={`entry-list-item-${e.id}`}
                         data-workspace-entry-date={e.dateBucket}
                         style={{ '--row-index': index } as React.CSSProperties}
                       >
+                        {image && imageUrl ? <span className="entry-thumbnail"><img src={imageUrl} alt="" loading="lazy" /></span> : null}
                         <time className="entry-date-marker" dateTime={e.dateBucket}>
                           <strong>{dateDay.format(new Date(e.createdDatetime))}</strong>
                           <small>{dateMonth.format(new Date(e.createdDatetime))}</small>
@@ -6890,6 +6900,13 @@ function EditorPane({
   const [isEditing, setIsEditing] = useState(false)
   const [entryMenuOpen, setEntryMenuOpen] = useState(false)
   const [activeTab, setActiveTab] = useState<EntryTabId>('note')
+  const [previewImage, setPreviewImage] = useState<{ src: string; title: string } | null>(null)
+  useEffect(() => {
+    if (!previewImage) return
+    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setPreviewImage(null) }
+    document.addEventListener('keydown', closeOnEscape)
+    return () => document.removeEventListener('keydown', closeOnEscape)
+  }, [previewImage])
   const [headerCollapsed, setHeaderCollapsed] = useState(false)
   const [contextCollapsed, setContextCollapsed] = useState(false)
   const [confirmDeleteEntry, setConfirmDeleteEntry] = useState(false)
@@ -7694,6 +7711,7 @@ function EditorPane({
                       attachments={attachmentMap}
                       attachmentUrls={attachmentUrls}
                       onUpdateBlock={handleUpdateBlock}
+                      onPreviewImage={(src, title) => setPreviewImage({ src, title })}
                     />
                   </div>
                 ))}
@@ -8145,6 +8163,15 @@ function EditorPane({
             </div>
           </details>
         </div>
+      )}
+
+      {previewImage && (
+        <dialog className="journal-image-viewer" open aria-label={`Image preview: ${previewImage.title}`} onClick={(event) => { if (event.target === event.currentTarget) setPreviewImage(null) }} onKeyDown={(event) => { if (event.key === 'Escape') setPreviewImage(null) }}>
+          <div className="journal-image-viewer-card">
+            <header><div><strong>{previewImage.title}</strong><span>Image attached to this entry</span></div><button type="button" className="ghost" onClick={() => setPreviewImage(null)} aria-label="Close image preview">Close</button></header>
+            <img src={previewImage.src} alt={previewImage.title} />
+          </div>
+        </dialog>
       )}
         </div>
 
@@ -9732,6 +9759,7 @@ interface BlockRendererProps {
   attachments: Record<string, Attachment>
   attachmentUrls: Record<string, string>
   onUpdateBlock?: (block: Block) => void
+  onPreviewImage?: (src: string, title: string) => void
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -12069,7 +12097,7 @@ const slateToBlocks = (nodes: Descendant[]): Block[] => {
   })
 }
 
-function BlockRenderer({ block, attachments, attachmentUrls, onUpdateBlock }: BlockRendererProps) {
+function BlockRenderer({ block, attachments, attachmentUrls, onUpdateBlock, onPreviewImage }: BlockRendererProps) {
   const style = getBlockStyle(block.align)
   switch (block.type) {
     case 'heading':
@@ -12177,7 +12205,12 @@ function BlockRenderer({ block, attachments, attachmentUrls, onUpdateBlock }: Bl
         <figure className="media-card media-image-card" data-testid="image-block-card">
           <div className="media-thumb media-desktop-preview" data-testid="image-block-preview">
             {src ? (
-              <img src={src} alt={imageTitle} />
+              onPreviewImage ? (
+                <button className="media-image-open" type="button" onClick={() => onPreviewImage(src, imageTitle)} aria-label={`Enlarge ${imageTitle}`} title="Open image preview">
+                  <img src={src} alt={imageTitle} />
+                  <span>View image</span>
+                </button>
+              ) : <img src={src} alt={imageTitle} />
             ) : (
               <div className="media-placeholder">Image</div>
             )}
