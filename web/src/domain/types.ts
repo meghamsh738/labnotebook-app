@@ -68,6 +68,7 @@ export type BlockType =
   | 'table'
   | 'workbook'
   | 'image'
+  | 'drawing'
   | 'file'
   | 'checklist'
   | 'list'
@@ -135,6 +136,29 @@ export interface ImageBlock extends BlockBase {
   type: 'image'
   attachmentId: string
   caption?: string
+  width?: number
+  opacity?: number
+  strokes?: DrawingStroke[]
+}
+
+export interface DrawingPoint {
+  x: number
+  y: number
+}
+
+export interface DrawingStroke {
+  id: string
+  points: DrawingPoint[]
+  color: string
+  width: number
+}
+
+export interface DrawingBlock extends BlockBase {
+  type: 'drawing'
+  width?: number
+  height?: number
+  strokes: DrawingStroke[]
+  caption?: string
 }
 
 export interface FileBlock extends BlockBase {
@@ -189,6 +213,7 @@ export type Block =
   | TableBlock
   | WorkbookBlock
   | ImageBlock
+  | DrawingBlock
   | FileBlock
   | ChecklistBlock
   | ListBlock

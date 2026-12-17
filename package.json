@@ -21,28 +21,8 @@
     "android:build:debug": "node scripts/android-gradle.mjs :app:assembleDebug",
     "android:build:debug:with-legacy-assets": "npm run android:legacy:sync && npm run android:build:debug",
     "android:install:debug": "node scripts/android-gradle.mjs :app:installDebug",
-    "preflight:drive-oauth": "node scripts/preflight-drive-oauth.mjs",
-    "smoke:drive-loop": "node scripts/smoke-drive-loop.mjs",
-    "smoke:real-drive-content": "node scripts/smoke-real-drive-content.mjs",
-    "smoke:real-drive-sync-loop": "node scripts/smoke-real-drive-sync-loop.mjs",
-    "smoke:packaged-oauth": "node scripts/smoke-packaged-oauth.mjs",
-    "test:desktop-oauth": "node --test desktop/oauthScopes.test.cjs",
-    "test:drive-v1-parity": "node scripts/verify-drive-v1-parity.mjs",
-    "test:drive-v2-contract": "node scripts/verify-drive-v2-append-only.mjs",
-    "test:drive-v2-live-gate": "node --test scripts/drive-v2-live-validation-gate.test.mjs",
-    "test:drive-v2-live-worker": "node --test scripts/drive-v2-live-validation-worker.test.mjs",
-    "prepare:drive-v2-live-validation": "node scripts/drive-v2-live-validation.mjs prepare",
-    "preflight:drive-v2-live-validation": "node scripts/drive-v2-live-validation.mjs preflight",
-    "authorize:drive-v2-live-validation": "node scripts/drive-v2-live-validation.mjs authorize",
-    "execute:drive-v2-live-validation": "node scripts/drive-v2-live-validation.mjs execute",
-    "test:drive-v1-live-gate": "node --test scripts/drive-v1-live-validation-gate.test.mjs",
-    "prepare:drive-v1-live-validation": "node scripts/drive-v1-live-validation.mjs prepare",
-    "preflight:drive-v1-live-validation": "node scripts/drive-v1-live-validation.mjs preflight",
-    "authorize:drive-v1-live-validation": "node scripts/drive-v1-live-validation.mjs authorize",
-    "execute:drive-v1-live-validation": "node scripts/drive-v1-live-validation.mjs execute",
     "smoke:pixel-pwa": "node scripts/smoke-pixel-pwa.mjs",
-    "smoke:pixel-capture": "node scripts/smoke-pixel-pwa-capture.mjs",
-    "smoke:pixel-drive-roundtrip": "node scripts/smoke-pixel-drive-roundtrip.mjs"
+    "smoke:pixel-capture": "node scripts/smoke-pixel-pwa-capture.mjs"
   },
   "devDependencies": {
     "@capacitor/cli": "^8.4.0",
@@ -54,7 +34,6 @@
   },
   "dependencies": {
     "@capacitor/android": "^8.4.0",
-    "@capacitor/core": "^8.4.0",
-    "keytar": "^7.9.0"
+    "@capacitor/core": "^8.4.0"
   }
 }

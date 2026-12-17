@@ -13,7 +13,7 @@ import type {
 export type ValidationResult<T> = { ok: true; value: T } | { ok: false; error: string }
 
 const ENTITY_KINDS = ['entry', 'attachment', 'fileBoxItem', 'transfer', 'device', 'tombstone'] as const
-const BLOCK_KINDS = ['heading', 'paragraph', 'table', 'workbook', 'image', 'file', 'checklist', 'list', 'quote', 'divider'] as const
+const BLOCK_KINDS = ['heading', 'paragraph', 'table', 'workbook', 'image', 'drawing', 'file', 'checklist', 'list', 'quote', 'divider'] as const
 const SYNC_STATUSES = ['local', 'queued', 'syncing', 'synced', 'remote-available', 'failed', 'conflict'] as const
 const FILE_BOX_STATUSES = ['queued', 'uploading', 'available', 'attached', 'rejected', 'failed', 'removed'] as const
 const TRANSFER_STATUSES = ['queued', 'uploading', 'available', 'attached', 'failed', 'conflict', 'removed'] as const
@@ -91,7 +91,7 @@ function validateTextItems(value: unknown, checklist = false) {
 function validateBlock(value: unknown, index: number): string | undefined {
   if (!isRecord(value)) return `Entry payload content[${index}] must be an object.`
   if (!isNonEmptyString(value.id)) return `Entry payload content[${index}].id is required.`
-  if (!isEnumValue(value.type, BLOCK_KINDS)) return `Entry payload content[${index}].type is not supported by Drive v1.`
+  if (!isEnumValue(value.type, BLOCK_KINDS)) return `Entry content[${index}].type is not supported.`
   if (!validateTextRuns(value.runs)) return `Entry payload content[${index}].runs must contain text runs.`
 
   switch (value.type) {
@@ -105,6 +105,8 @@ function validateBlock(value: unknown, index: number): string | undefined {
     case 'image':
     case 'file':
       return isNonEmptyString(value.attachmentId) ? undefined : `Entry payload content[${index}].attachmentId is required.`
+    case 'drawing':
+      return Array.isArray(value.strokes) ? undefined : `Entry content[${index}].strokes must be an array.`
     case 'checklist':
       return validateTextItems(value.items, true) ? undefined : `Entry payload content[${index}].items must be valid checklist items.`
     case 'list':

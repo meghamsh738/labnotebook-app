@@ -36,6 +36,7 @@ import type {
   TransferRecord,
   ListStyle,
   WorkbookCellStyle,
+  DrawingStroke,
 } from './domain/types'
 import {
   CONNECTED_STORAGE_KEYS,
@@ -535,8 +536,8 @@ const shouldAutoBootstrapMobileSetup = () => {
 }
 
 type EntryTemplateId = 'guided' | 'blank' | 'day'
-const ENTRY_TAB_ORDER = ['note', 'workbook', 'files', 'details'] as const
-type EntryTabId = (typeof ENTRY_TAB_ORDER)[number]
+const ENTRY_TAB_ORDER = ['note', 'files', 'details'] as const
+type EntryTabId = 'note' | 'workbook' | 'files' | 'details'
 type SyncStatus = 'pending' | 'synced' | 'failed'
 type HistoryReactEditor = ReactEditor & HistoryEditor
 
@@ -2169,11 +2170,11 @@ function App() {
   const isSuiteShell = typeof window !== 'undefined'
     ? new URLSearchParams(window.location.search).has('easylabModule')
     : false
-  const devDrivePreview = isDevDrivePreviewMode()
-  const driveWorkspaceRequested = typeof window !== 'undefined'
-    ? new URLSearchParams(window.location.search).get('workspace') === 'google-drive'
-    : false
-  const localWorkspaceMode = !devDrivePreview && !driveWorkspaceRequested
+  // The Mac notebook is local-first. The Suite supplies a folder-isolated
+  // storage partition, while the standalone build keeps using browser storage.
+  const devDrivePreview = isDevDrivePreviewMode() && false
+  const driveWorkspaceRequested = false
+  const localWorkspaceMode = true
   const bootDriveConnectionRef = useRef<DriveConnectionState | null>(null)
   if (!bootDriveConnectionRef.current) {
     const storedDriveConnection = localWorkspaceMode
@@ -4752,7 +4753,6 @@ function App() {
 
   const autoSaveEntryBundle = useCallback(
     async (entryId: string, content: Block[]) => {
-      if (localWorkspaceMode) return
       const current = entryDrafts[entryId]
       if (!current) return
 
@@ -4760,6 +4760,14 @@ function App() {
         ...current,
         content,
         lastEditedDatetime: new Date().toISOString(),
+      }
+
+      if (localWorkspaceMode) {
+        await persistJournalSnapshot(
+          { entries: { ...entryDrafts, [entryId]: entry }, attachments: attachmentsStore, fileBoxItems, transfers: transferRecords, conflicts: syncConflicts, tombstones, device: deviceProfile },
+          { device: deviceProfile, accountScope: LOCAL_WORKSPACE_SCOPE }
+        )
+        return
       }
 
       const entryAttachments = attachmentsStore.filter((a) => a.entryId === entryId)
@@ -4807,7 +4815,7 @@ function App() {
         await writeBlobToDir(attachmentsDir, name, blob)
       }
     },
-    [attachmentsStore, attachmentUrls, entryDrafts, projects, experiments, journalAccountScope, localWorkspaceMode, sharedApiAvailable]
+    [attachmentsStore, attachmentUrls, deviceProfile, entryDrafts, experiments, fileBoxItems, journalAccountScope, localWorkspaceMode, projects, sharedApiAvailable, syncConflicts, tombstones, transferRecords]
   )
 
   // Hydrate cached attachment thumbnails/URLs from IndexedDB and fs handles
@@ -6861,7 +6869,6 @@ function EditorPane({
   project,
   experiment,
   localWorkspace,
-  driveConnected,
   openEntries,
   allEntries,
   selectedEntryId,
@@ -7005,8 +7012,8 @@ function EditorPane({
   const fileCount = attachments.length - imageCount
   const latestAttachments = attachments.slice(0, 3)
   const hasWorkbook = workbookHasContent(workbookData)
-  const syncedLabel = driveConnected ? 'Saved to Drive' : 'Saved on this device'
-  const syncedHint = driveConnected ? 'Available on signed-in devices' : 'Stored locally until Drive reconnects'
+  const syncedLabel = 'Saved locally'
+  const syncedHint = 'Stored in this notebook folder'
   const storedEntryTitle = entry?.title?.trim() ?? ''
   const formattedEntryDate = entry ? dateOnly.format(new Date(entry.createdDatetime)) : ''
   const titleIsGeneratedDate = storedEntryTitle === formattedEntryDate || /^\w{3} \d{1,2}, \d{4}$/.test(storedEntryTitle)
@@ -7047,7 +7054,7 @@ function EditorPane({
     void onAddAttachments(entry.id, files)
   }, [entry, onAddAttachments])
 
-  const handleEntryTabKeyDown = useCallback((event: React.KeyboardEvent<HTMLButtonElement>, currentTab: EntryTabId) => {
+  const handleEntryTabKeyDown = useCallback((event: React.KeyboardEvent<HTMLButtonElement>, currentTab: (typeof ENTRY_TAB_ORDER)[number]) => {
     const currentIndex = ENTRY_TAB_ORDER.indexOf(currentTab)
     let nextIndex = currentIndex
     if (event.key === 'ArrowRight') nextIndex = (currentIndex + 1) % ENTRY_TAB_ORDER.length
@@ -7096,6 +7103,33 @@ function EditorPane({
 
     return sections
   }, [entry])
+
+  const commitEdits = useCallback(async (exitEdit = false) => {
+    if (!entry || !isEditing) return
+    const timestamp = new Date().toISOString()
+    const noteBlocks = slateToBlocks(editor.children as Descendant[]).map((block) => ({ ...block, updatedAt: timestamp, updatedBy: 'me' }))
+    const existingWorkbook = getWorkbookBlock(entry)
+    const compactWorkbook = compactWorkbookData(workbookData)
+    const compactStyles = compactWorkbookStyles(workbookStyles, compactWorkbook)
+    const workbookBlock: Block | null = compactWorkbook.length
+      ? { id: existingWorkbook?.id ?? newId('b-workbook-'), type: 'workbook', title: 'Workbook', data: compactWorkbook, ...(Object.keys(compactStyles).length ? { styles: compactStyles } : {}), updatedAt: timestamp, updatedBy: 'me' }
+      : null
+    const updatedBlocks = workbookBlock ? [...noteBlocks, workbookBlock] : noteBlocks
+    onUpdateEntry(entry.id, updatedBlocks)
+    onEnqueueChange(entry.id, updatedBlocks.map((block) => block.id), timestamp)
+    await onAutoSaveEntry(entry.id, updatedBlocks)
+    if (exitEdit) setIsEditing(false)
+  }, [editor, entry, isEditing, onAutoSaveEntry, onEnqueueChange, onUpdateEntry, workbookData, workbookStyles])
+
+  useEffect(() => {
+    window.__easyLabCommitEdits = () => commitEdits(false)
+    const flush = () => { void commitEdits(false) }
+    window.addEventListener('pagehide', flush)
+    return () => {
+      if (window.__easyLabCommitEdits) delete window.__easyLabCommitEdits
+      window.removeEventListener('pagehide', flush)
+    }
+  }, [commitEdits])
 
   const tutorialSteps: TutorialStep[] = useMemo(
     () => [
@@ -7166,33 +7200,7 @@ function EditorPane({
     )
   }
 
-  const handleSave = () => {
-    const timestamp = new Date().toISOString()
-    const noteBlocks = slateToBlocks(editorValue).map((block) => ({
-      ...block,
-      updatedAt: timestamp,
-      updatedBy: 'me',
-    }))
-    const existingWorkbook = getWorkbookBlock(entry)
-    const compactWorkbook = compactWorkbookData(workbookData)
-    const compactStyles = compactWorkbookStyles(workbookStyles, compactWorkbook)
-    const workbookBlock: Block | null = compactWorkbook.length
-      ? {
-          id: existingWorkbook?.id ?? newId('b-workbook-'),
-          type: 'workbook',
-          title: 'Workbook',
-          data: compactWorkbook,
-          ...(Object.keys(compactStyles).length ? { styles: compactStyles } : {}),
-          updatedAt: timestamp,
-          updatedBy: 'me',
-        }
-      : null
-    const updatedBlocks = workbookBlock ? [...noteBlocks, workbookBlock] : noteBlocks
-    onUpdateEntry(entry.id, updatedBlocks)
-    onEnqueueChange(entry.id, updatedBlocks.map((b) => b.id), timestamp)
-    void onAutoSaveEntry(entry.id, updatedBlocks)
-    setIsEditing(false)
-  }
+  const handleSave = () => { void commitEdits(true) }
 
   const handleDrop: React.DragEventHandler = (event) => {
     event.preventDefault()
@@ -7525,7 +7533,7 @@ function EditorPane({
                 <UiIcon name={syncing ? 'refresh' : 'check'} />
                 {saveStateLabel}
               </span>
-              <small>{syncing ? 'Updating Drive now' : syncedHint}</small>
+              <small>{syncing ? 'Saving now' : syncedHint}</small>
             </div>
           </div>
           <button
@@ -7561,21 +7569,6 @@ function EditorPane({
             >
               <span className="icon"><UiIcon name="note" /></span>
               Note
-            </button>
-            <button
-              id="entry-tab-workbook"
-              type="button"
-              className={`tab-button ${activeTab === 'workbook' ? 'active' : ''}`}
-              onClick={() => setActiveTab('workbook')}
-              role="tab"
-              aria-selected={activeTab === 'workbook'}
-              aria-controls="entry-panel-workbook"
-              tabIndex={activeTab === 'workbook' ? 0 : -1}
-              onKeyDown={(event) => handleEntryTabKeyDown(event, 'workbook')}
-              data-testid="editor-tab-workbook"
-            >
-              <span className="icon"><UiIcon name="table" /></span>
-              Workbook
             </button>
             <button
               id="entry-tab-files"
@@ -7649,7 +7642,7 @@ function EditorPane({
             <div className="sync-recovery-banner" data-testid="sync-recovery-banner">
               <div>
                 <strong>{failedCount} sync issue{failedCount === 1 ? '' : 's'} need review</strong>
-                <span>Local edits are still saved on this device. Retry sync when Drive is available.</span>
+                <span>Your edits are saved locally. Retry the folder save.</span>
               </div>
               <button className="ghost subtle" type="button" onClick={() => onSyncNow(true)} disabled={syncing}>
                 <span className="icon"><UiIcon name="refresh" /></span>
@@ -7869,11 +7862,28 @@ function EditorPane({
               </TableEditContext.Provider>
             </EditorAttachmentContext.Provider>
             <div className="editor-note-status">
-              <span>{driveConnected ? 'Saved to Drive' : 'Saved on this device'}</span>
+              <span>Saved locally</span>
               <span>Drag, paste, or attach evidence to this entry</span>
             </div>
           </div>
         </>
+      )}
+
+      {activeTab === 'note' && (
+        <section className="notebook-inline-workbook" aria-label="Entry spreadsheet" data-testid="inline-workbook">
+          <div className="inline-workbook-heading">
+            <div><span className="eyebrow">Live data</span><h2>Experiment table</h2></div>
+            <span className="pill soft">Paste from Excel</span>
+          </div>
+          <WorkbookSheet
+            data={workbookData}
+            styles={workbookStyles}
+            isEditing={isEditing}
+            onRequestEdit={() => setIsEditing(true)}
+            onChange={setWorkbookData}
+            onStylesChange={setWorkbookStyles}
+          />
+        </section>
       )}
 
       {activeTab === 'workbook' && (
@@ -11102,6 +11112,14 @@ function EditorInsertBar({
             <UiIcon name="table" />
             Table
           </button>
+          <button className="pill soft" type="button" aria-label="Image" title="Insert image" onMouseDown={(e) => e.preventDefault()} onClick={() => imgRef.current?.click()}>
+            <UiIcon name="image" />
+            Image
+          </button>
+          <button className="pill soft" type="button" aria-label="Drawing" title="Insert drawing area" onMouseDown={(e) => e.preventDefault()} onClick={() => insertAttachmentMetaBlocks(editor, [{ id: newId('b-'), type: 'drawing', strokes: [], height: 300 }])}>
+            <UiIcon name="edit" />
+            Draw
+          </button>
           <button
             className="pill soft"
             type="button"
@@ -11657,13 +11675,72 @@ function ListItemElement({ element, attributes, children }: RenderElementProps) 
   )
 }
 
+function DrawingSurface({
+  strokes,
+  onChange,
+  height = 300,
+}: {
+  strokes: DrawingStroke[]
+  onChange?: (strokes: DrawingStroke[]) => void
+  height?: number
+}) {
+  const [tool, setTool] = useState<'pen' | 'eraser'>('pen')
+  const [draft, setDraft] = useState<DrawingStroke | null>(null)
+  const pointsFor = (event: React.PointerEvent<SVGSVGElement>) => {
+    const rect = event.currentTarget.getBoundingClientRect()
+    return { x: ((event.clientX - rect.left) / rect.width) * 720, y: ((event.clientY - rect.top) / rect.height) * height }
+  }
+  const eraseAt = (point: { x: number; y: number }) => {
+    onChange?.(strokes.filter((stroke) => !stroke.points.some((p) => Math.hypot(p.x - point.x, p.y - point.y) < 14)))
+  }
+  return (
+    <div className="notebook-drawing" data-testid="drawing-surface">
+      {onChange && <div className="drawing-toolbar">
+        <button type="button" className={`pill soft ${tool === 'pen' ? 'active-pill' : ''}`} onClick={() => setTool('pen')}>Pen</button>
+        <button type="button" className={`pill soft ${tool === 'eraser' ? 'active-pill' : ''}`} onClick={() => setTool('eraser')}>Eraser</button>
+        <button type="button" className="pill soft" onClick={() => onChange([])} disabled={!strokes.length}>Clear</button>
+      </div>}
+      <svg
+        viewBox={`0 0 720 ${height}`}
+        role="img"
+        aria-label="Freehand notebook drawing"
+        onPointerDown={(event) => {
+          if (!onChange) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          const point = pointsFor(event)
+          if (tool === 'eraser') return eraseAt(point)
+          setDraft({ id: newId('stroke-'), points: [point], color: '#155e54', width: 3 })
+        }}
+        onPointerMove={(event) => {
+          if (!onChange || !(event.buttons & 1)) return
+          const point = pointsFor(event)
+          if (tool === 'eraser') return eraseAt(point)
+          setDraft((current) => current ? { ...current, points: [...current.points, point] } : current)
+        }}
+        onPointerUp={() => {
+          if (draft && draft.points.length) onChange?.([...strokes, draft])
+          setDraft(null)
+        }}
+      >
+        {[...strokes, ...(draft ? [draft] : [])].map((stroke) => (
+          <polyline key={stroke.id} points={stroke.points.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" />
+        ))}
+      </svg>
+    </div>
+  )
+}
+
 function AttachmentElement({ element, attributes, children }: RenderElementProps) {
+  const editor = useSlateStatic()
   const ctx = useContext(EditorAttachmentContext)
   const meta = isBlock(element.meta) ? element.meta : undefined
   const attachmentId = meta && (meta.type === 'image' || meta.type === 'file') ? meta.attachmentId : undefined
   const attachment = attachmentId ? ctx?.attachmentsById[attachmentId] : undefined
   const url = attachmentId ? (ctx?.attachmentUrls[attachmentId] ?? attachment?.thumbnail) : undefined
   const isImageAttachment = meta?.type === 'image'
+  const isDrawing = meta?.type === 'drawing'
+  const path = ReactEditor.findPath(editor, element)
+  const updateMeta = (next: Block) => Transforms.setNodes(editor, { meta: next }, { at: path })
 
   const iconName: UiIconName = attachment?.type === 'image' ? 'image' : attachment?.type === 'raw' ? 'spark' : 'file'
 
@@ -11680,6 +11757,31 @@ function AttachmentElement({ element, attributes, children }: RenderElementProps
     (typeof attachment?.storagePath === 'string' && attachment.storagePath.startsWith('http')
       ? attachment.storagePath
       : undefined)
+
+  if (isDrawing) {
+    return <div {...attributes} contentEditable={false} className="readonly-block drawing-block">
+      <DrawingSurface strokes={meta.strokes ?? []} height={meta.height ?? 300} onChange={(strokes) => updateMeta({ ...meta, strokes })} />
+      {children}
+    </div>
+  }
+
+  if (isImageAttachment && meta) {
+    const width = meta.width ?? 720
+    const opacity = meta.opacity ?? 1
+    return <div {...attributes} contentEditable={false} className="readonly-block notebook-image-editor" style={{ maxWidth: width, marginInline: meta.align === 'right' ? 'auto 0' : meta.align === 'center' ? 'auto' : '0 auto' }}>
+      <div className="image-adjust-toolbar">
+        <label>Size <input aria-label="Image width" type="range" min="240" max="960" value={width} onChange={(event) => updateMeta({ ...meta, width: Number(event.target.value) })} /></label>
+        <label>Opacity <input aria-label="Image opacity" type="range" min="20" max="100" value={Math.round(opacity * 100)} onChange={(event) => updateMeta({ ...meta, opacity: Number(event.target.value) / 100 })} /></label>
+        {(['left', 'center', 'right'] as const).map((align) => <button key={align} type="button" className={`pill soft ${meta.align === align ? 'active-pill' : ''}`} onClick={() => updateMeta({ ...meta, align })}>{align}</button>)}
+      </div>
+      <div className="annotated-image-stage">
+        {url ? <img src={url} alt={title} style={{ opacity }} /> : <div className="media-placeholder">Image preview unavailable</div>}
+        <DrawingSurface strokes={meta.strokes ?? []} onChange={(strokes) => updateMeta({ ...meta, strokes })} />
+      </div>
+      <div className="title-sm">{title}</div>
+      {children}
+    </div>
+  }
 
   return (
     <div
@@ -11706,7 +11808,7 @@ function AttachmentElement({ element, attributes, children }: RenderElementProps
       <div className="att-actions">
         {href ? (
           <a className="pill soft pill-link" href={href} target="_blank" rel="noopener noreferrer">
-            {meta?.type === 'image' ? 'View' : 'Open'}
+            Open
           </a>
         ) : (
           <span className="pill soft disabled">No preview</span>
@@ -11993,6 +12095,7 @@ const blocksToSlate = (blocks: Block[]): Descendant[] => {
         return { type: 'readonly', blockId: block.id, meta: block, label: 'Workbook', children: [{ text: '' }] }
       case 'image':
       case 'file':
+      case 'drawing':
         return { type: 'attachment', blockId: block.id, meta: block, children: [{ text: '' }] }
       default:
         return { type: 'paragraph', blockId: newId('b-'), children: [{ text: '' }] }
@@ -12206,15 +12309,15 @@ function BlockRenderer({ block, attachments, attachmentUrls, onUpdateBlock, onPr
       const src = attachmentUrls[block.attachmentId] ?? attachment?.thumbnail
       const imageTitle = block.caption ?? attachment?.filename ?? 'Image'
       return (
-        <figure className="media-card media-image-card" data-testid="image-block-card">
+        <figure className="media-card media-image-card" data-testid="image-block-card" style={{ maxWidth: block.width ?? 720, marginInline: block.align === 'right' ? 'auto 0' : block.align === 'center' ? 'auto' : '0 auto' }}>
           <div className="media-thumb media-desktop-preview" data-testid="image-block-preview">
             {src ? (
               onPreviewImage ? (
                 <button className="media-image-open" type="button" onClick={() => onPreviewImage(src, imageTitle)} aria-label={`Enlarge ${imageTitle}`} title="Open image preview">
-                  <img src={src} alt={imageTitle} />
+                  <img src={src} alt={imageTitle} style={{ opacity: block.opacity ?? 1 }} />
                   <span>View image</span>
                 </button>
-              ) : <img src={src} alt={imageTitle} />
+              ) : <img src={src} alt={imageTitle} style={{ opacity: block.opacity ?? 1 }} />
             ) : (
               <div className="media-placeholder">Image</div>
             )}
@@ -12235,6 +12338,8 @@ function BlockRenderer({ block, attachments, attachmentUrls, onUpdateBlock, onPr
         </figure>
       )
     }
+    case 'drawing':
+      return <DrawingSurface strokes={block.strokes ?? []} height={block.height ?? 300} onChange={onUpdateBlock ? (strokes) => onUpdateBlock({ ...block, strokes }) : undefined} />
     case 'file': {
       const attachment = attachments[block.attachmentId]
       return (

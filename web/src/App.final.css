@@ -4597,3 +4597,26 @@ body [data-testid='sync-pane'] .sync-diagnostics > summary > .status-chip {
 .local-workspace-pane > .connected-card {
   overflow: visible !important;
 }
+/* One-page notebook canvas: writing, data, images and ink share one document. */
+.notebook-inline-workbook {
+  margin: 18px 24px 36px;
+  padding: 22px;
+  border: 1px solid color-mix(in srgb, var(--line) 75%, #155e54 25%);
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--panel) 96%, #e8f4ee 4%);
+  box-shadow: 0 14px 40px rgba(21, 94, 84, .08);
+}
+.inline-workbook-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:14px; }
+.inline-workbook-heading h2 { margin:2px 0 0; font-size:20px; }
+.inline-workbook-heading .eyebrow { color:#177d70; font-size:11px; font-weight:800; letter-spacing:.12em; text-transform:uppercase; }
+.notebook-drawing { position:relative; border:1px solid var(--line); border-radius:14px; overflow:hidden; background-color:#fffefa; background-image:linear-gradient(#e9eee9 1px, transparent 1px),linear-gradient(90deg,#e9eee9 1px,transparent 1px); background-size:24px 24px; }
+.notebook-drawing svg { display:block; width:100%; min-height:180px; touch-action:none; cursor:crosshair; }
+.drawing-toolbar,.image-adjust-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px; background:rgba(248,250,247,.96); border-bottom:1px solid var(--line); }
+.image-adjust-toolbar label { display:flex; align-items:center; gap:6px; color:var(--muted); font-size:12px; font-weight:700; }
+.notebook-image-editor { margin-block:18px; padding:10px; border:1px solid var(--line); border-radius:18px; background:var(--panel); }
+.annotated-image-stage { position:relative; overflow:hidden; border-radius:12px; background:#f1f5f2; }
+.annotated-image-stage > img { display:block; width:100%; height:auto; }
+.annotated-image-stage > .notebook-drawing { position:absolute; inset:0; border:0; border-radius:0; background:transparent; }
+.annotated-image-stage > .notebook-drawing .drawing-toolbar { position:absolute; z-index:2; top:8px; left:8px; border:1px solid var(--line); border-radius:10px; }
+.annotated-image-stage > .notebook-drawing svg { height:100%; min-height:100%; }
+@media (max-width: 760px) { .notebook-inline-workbook{margin:12px;padding:14px}.image-adjust-toolbar label{width:100%} }
