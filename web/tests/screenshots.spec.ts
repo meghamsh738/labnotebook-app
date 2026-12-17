@@ -1,171 +1,84 @@
-import { test, expect, type Page } from '@playwright/test'
-import fs from 'fs'
-import path from 'path'
-import { fileURLToPath } from 'url'
+import { expect, test } from '@playwright/test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 
 test.skip(process.env.GENERATE_SCREENSHOTS !== '1', 'Set GENERATE_SCREENSHOTS=1 to generate screenshots.')
 
-const here = path.dirname(fileURLToPath(import.meta.url))
-const outDir = path.join(here, '..', '..', 'screenshots')
-const dateFormatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-const formatUiDate = (isoDate: string) => dateFormatter.format(new Date(`${isoDate}T12:00:00`))
+const outputRoot = process.env.NOTEBOOK_SCREENSHOT_DIR
+  ?? path.join(process.env.W ?? os.tmpdir(), 'notebook-storage', 'screenshots')
 
-async function selectCalendarDate(page: Page, isoDate: string) {
-  const target = page.getByTestId(`calendar-day-${isoDate}`)
-  for (let i = 0; i < 14; i += 1) {
-    if (await target.count()) break
-    await page.getByRole('button', { name: /previous month/i }).click()
-  }
-  await target.click()
-}
+const fictionalMicroscopeImage = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(`
+  <svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
+    <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#0c695c"/><stop offset="1" stop-color="#7dd3ad"/></linearGradient></defs>
+    <rect width="960" height="540" fill="#eef8f3"/><rect x="55" y="55" width="850" height="430" rx="34" fill="url(#g)"/>
+    <g fill="#d9fff0" opacity=".7"><circle cx="235" cy="210" r="92"/><circle cx="420" cy="300" r="76"/><circle cx="655" cy="200" r="108"/><circle cx="760" cy="345" r="62"/></g>
+    <g fill="none" stroke="#174f49" stroke-width="12" opacity=".6"><path d="M145 400 C270 300 290 130 430 185 S630 420 815 265"/><path d="M190 125 C320 220 450 90 560 205 S720 420 835 385"/></g>
+    <text x="80" y="105" font-family="system-ui,sans-serif" font-size="30" font-weight="700" fill="#fff">Fictional fluorescence field</text>
+    <text x="80" y="450" font-family="system-ui,sans-serif" font-size="22" fill="#fff">Demo image • no real samples</text>
+  </svg>
+`)}`
 
-async function openOrCreateCalendarEntry(page: Page, isoDate: string) {
-  await selectCalendarDate(page, isoDate)
-  const createEntry = page.getByTestId('calendar-create-entry')
-  if (await createEntry.isVisible().catch(() => false)) {
-    await createEntry.click()
-    return
-  }
-  const seeded = page.locator('[data-testid="entry-list-item-entry-1"]')
-  if (await seeded.count()) {
-    await seeded.first().click()
-    return
-  }
-  await page.locator('[data-testid^="entry-list-item-"]').first().click()
-}
-
-test('generate feature screenshots', async ({ page }) => {
-  test.setTimeout(120_000)
-
-  fs.mkdirSync(outDir, { recursive: true })
-
-  await page.request.post('/api/reset')
-  await page.addInitScript(() => {
-    window.localStorage.clear()
-    window.localStorage.setItem('labnote.mockSync.noFail', '1')
-    window.localStorage.setItem('labnote.setupComplete', '1')
-    window.localStorage.setItem('labnote.appPaths', JSON.stringify({
-      dataRoot: 'C:\\\\Easylab\\\\screenshots\\\\data',
-      attachmentsRoot: 'C:\\\\Easylab\\\\screenshots\\\\attachments',
-      exportRoot: 'C:\\\\Easylab\\\\screenshots\\\\exports',
-      syncRoot: 'C:\\\\Easylab\\\\screenshots\\\\sync',
-    }))
-    window.localStorage.setItem('labnote.masterSyncPath', 'C:\\\\Easylab\\\\screenshots\\\\sync')
-    ;(window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker = undefined
-    ;(window as unknown as { __labnoteMockSync?: { noFail?: boolean; failNext?: boolean } }).__labnoteMockSync = {
-      noFail: true,
-      failNext: false,
-    }
-  })
-
-  page.on('dialog', (d) => d.dismiss())
+test('capture the local Mac notebook workflow with fictional data', async ({ page }) => {
+  test.setTimeout(60_000)
+  fs.mkdirSync(outputRoot, { recursive: true })
 
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.addInitScript(({ image }) => {
+    localStorage.clear()
+    const now = new Date().toISOString()
+    const today = now.slice(0, 10)
+    const entry = {
+      id: 'mac-preview-entry', authorId: 'local-user', title: 'Neuroimmune imaging pilot', dateBucket: today,
+      createdDatetime: now, lastEditedDatetime: now, projectId: 'project-neuroimmune',
+      content: [
+        { id: 'aim', type: 'heading', level: 2, text: 'Imaging review' },
+        { id: 'summary', type: 'paragraph', text: 'Fictional pilot: treated wells show a brighter, more branched pattern than controls.' },
+        { id: 'table', type: 'workbook', title: 'Field summary', data: [['Sample', 'Condition', 'Mean signal'], ['Demo-01', 'Control', '1.00'], ['Demo-02', 'Treatment', '2.34']] },
+        { id: 'image', type: 'image', attachmentId: 'preview-image', caption: 'Fictional fluorescence field', width: 520, opacity: 0.92, align: 'center' },
+        { id: 'ink', type: 'drawing', height: 220, strokes: [{ id: 'stroke-1', color: '#155e54', width: 4, points: [{ x: 70, y: 145 }, { x: 180, y: 90 }, { x: 320, y: 125 }, { x: 455, y: 65 }] }] },
+        { id: 'check', type: 'checklist', items: [{ id: 'review-control', text: 'Review control fields', done: true }, { id: 'export-summary', text: 'Export field summary', done: false }] },
+      ],
+      tags: [], projectTags: ['Neuroimmune pilot'], experimentTags: ['Imaging'], searchTerms: [],
+      linkedFiles: ['preview-image'], pinnedRegions: [],
+    }
+    const older = {
+      ...entry, id: 'mac-preview-older', title: 'Flow cytometry setup', dateBucket: '2026-11-12',
+      createdDatetime: '2026-11-12T10:00:00.000Z', lastEditedDatetime: '2026-11-12T10:00:00.000Z',
+      content: [{ id: 'older-note', type: 'paragraph', text: 'Fictional compensation setup notes.' }], linkedFiles: [],
+    }
+    localStorage.setItem('labnote.setupComplete', '1')
+    localStorage.setItem('labnote.account.local-primary-v1.labnote.entries', JSON.stringify({ [entry.id]: entry, [older.id]: older }))
+    localStorage.setItem('labnote.account.local-primary-v1.labnote.projects', JSON.stringify([{ id: 'project-neuroimmune', title: 'Neuroimmune pilot' }]))
+    localStorage.setItem('labnote.account.local-primary-v1.labnote.attachments', JSON.stringify([{
+      id: 'preview-image', entryId: entry.id, type: 'image', filename: 'fictional-fluorescence.svg', filesize: '8 KB',
+      storagePath: 'fictional-fluorescence.svg', thumbnail: image,
+    }]))
+    localStorage.setItem('labnote.account.local-primary-v1.labnote.pinnedEntryIds', JSON.stringify([entry.id]))
+  }, { image: fictionalMicroscopeImage })
+
   await page.goto('/')
-  await openOrCreateCalendarEntry(page, '2025-12-07')
-  await expect(page.getByRole('heading', { name: formatUiDate('2025-12-07') })).toBeVisible()
-  await page.screenshot({ path: path.join(outDir, '01-dashboard.png'), fullPage: true })
-
-  await page.getByTestId('editor-tab-workbook').click()
-  await expect(page.getByTestId('entry-workbook')).toBeVisible()
-  await page.screenshot({ path: path.join(outDir, '07-workbook.png'), fullPage: true })
-  await page.getByTestId('editor-tab-note').click()
-
-  await page.getByTestId('editor-tab-details').click()
-  await page.screenshot({ path: path.join(outDir, '02-details.png'), fullPage: true })
-  await page.getByTestId('editor-tab-note').click()
-
-  await openOrCreateCalendarEntry(page, '2025-12-07')
-  await page.getByTestId('edit-note-btn').click()
-  await expect(page.getByTestId('entry-save')).toBeVisible()
-  await page.screenshot({ path: path.join(outDir, '03-edit-mode.png'), fullPage: true })
-
-  await page.getByTestId('settings-button').click()
-  const settingsDialog = page.getByRole('dialog')
-  await expect(settingsDialog).toBeVisible()
-  await page.screenshot({ path: path.join(outDir, '04-settings.png') })
-  await settingsDialog.getByRole('button', { name: 'Close', exact: true }).click()
-
-  await page.getByRole('button', { name: 'Cancel' }).click()
+  await expect(page.getByRole('navigation', { name: 'Lab navigation' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'New entry' })).toBeVisible()
+  await expect(page.getByTestId('journal-page-title')).toContainText('Neuroimmune imaging pilot')
+  await expect(page.getByTestId('inline-workbook')).toBeVisible()
+  await expect(page.getByTestId('image-block-preview')).toBeVisible()
+  await expect(page.getByTestId('drawing-surface')).toBeVisible()
   await expect(page.getByTestId('edit-note-btn')).toBeVisible()
-  await page.getByTestId('editor-tab-note').click()
-  await openOrCreateCalendarEntry(page, '2025-12-07')
-  await page.getByTestId('editor-tab-details').click()
-  await expect(page.getByText('Save status')).toBeVisible()
-  await page.getByText('Save status').scrollIntoViewIfNeeded()
-  await page.screenshot({ path: path.join(outDir, '05-sync-details.png'), fullPage: true })
-  await page.getByRole('complementary', { name: 'Lab navigation' }).getByRole('tab', { name: 'Files' }).click()
-  await expect(page.getByTestId('file-hub-pane')).toBeVisible()
-  await page.screenshot({ path: path.join(outDir, '06-file-hub.png'), fullPage: true })
-  await page.getByRole('complementary', { name: 'Lab navigation' }).getByRole('tab', { name: /^Sync/i }).click()
-  await expect(page.getByTestId('sync-pane')).toBeVisible()
-  await page.screenshot({ path: path.join(outDir, '07-sync-pane.png'), fullPage: true })
+  await page.screenshot({ path: path.join(outputRoot, 'mac-notebook-populated.png'), fullPage: true })
 
-  await page.getByRole('tab', { name: 'Today' }).click()
-  await openOrCreateCalendarEntry(page, '2025-12-07')
-  await page.evaluate(() => {
-    window.localStorage.setItem('labnote.mockSync.noFail', '0')
-    window.localStorage.setItem('labnote.mockSync.failNext', '1')
-    ;(window as unknown as { __labnoteMockSync?: { noFail?: boolean; failNext?: boolean } }).__labnoteMockSync = {
-      noFail: false,
-      failNext: true,
-    }
-  })
-  await page.getByTestId('edit-note-btn').click()
-  await page.getByTestId('slate-editor').click()
-  await page.keyboard.type(' Failed sync screenshot note.')
-  await page.getByTestId('entry-save').click()
-  await expect(page.getByTestId('sync-status-chip')).toContainText(/failed/i)
-  await page.screenshot({ path: path.join(outDir, '05-sync-failed.png'), fullPage: true })
+  await page.getByLabel('Search entries').fill('flow cytometry')
+  await expect(page.getByTestId('entry-list-item-mac-preview-older')).toBeVisible()
+  await expect(page.getByTestId('entry-list-item-mac-preview-entry')).toHaveCount(0)
+  await page.getByTestId('entry-list-item-mac-preview-older').click()
+  await expect(page.getByTestId('journal-page-title')).toContainText('Flow cytometry setup')
+  await expect(page.getByTestId('entry-save')).toHaveCount(0)
+  await page.screenshot({ path: path.join(outputRoot, 'mac-notebook-search.png'), fullPage: true })
 
-  const [popup] = await Promise.all([
-    page.context().waitForEvent('page'),
-    page.getByTestId('export-pdf').click(),
-  ])
-  await popup.waitForLoadState('domcontentloaded')
-  await expect(popup.locator('text=Print / Save to PDF')).toBeVisible()
-  await popup.screenshot({ path: path.join(outDir, '06-export-pdf.png'), fullPage: true })
-  await popup.close()
-})
-
-test('mobile landing', async ({ page }) => {
-  await page.request.post('/api/reset')
-  await page.addInitScript(() => {
-    window.localStorage.clear()
-    window.localStorage.setItem('labnote.mockSync.noFail', '1')
-    window.localStorage.setItem('labnote.setupComplete', '1')
-    window.localStorage.setItem('labnote.appPaths', JSON.stringify({
-      dataRoot: 'C:\\\\Easylab\\\\screenshots\\\\data',
-      attachmentsRoot: 'C:\\\\Easylab\\\\screenshots\\\\attachments',
-      exportRoot: 'C:\\\\Easylab\\\\screenshots\\\\exports',
-      syncRoot: 'C:\\\\Easylab\\\\screenshots\\\\sync',
-    }))
-    window.localStorage.setItem('labnote.masterSyncPath', 'C:\\\\Easylab\\\\screenshots\\\\sync')
-    ;(window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker = undefined
-    ;(window as unknown as { __labnoteMockSync?: { noFail?: boolean; failNext?: boolean } }).__labnoteMockSync = {
-      noFail: true,
-      failNext: false,
-    }
-  })
-
-  page.on('dialog', (d) => d.dismiss())
-  await page.setViewportSize({ width: 390, height: 844 })
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.goto('/')
-  await expect(page.locator('.mobile-pwa-nav')).toBeVisible()
-  await page.screenshot({ path: path.join(outDir, '08-mobile-landing.png'), fullPage: true })
-  await page.getByTestId('mobile-nav-files').click()
-  await page.waitForTimeout(260)
-  await expect(page.getByTestId('file-hub-pane')).toBeVisible()
-  await page.screenshot({ path: path.join(outDir, '09-mobile-files.png'), fullPage: true })
-  await page.getByTestId('mobile-nav-sync').click()
-  await page.waitForTimeout(260)
-  await expect(page.getByTestId('sync-pane')).toBeVisible()
-  await page.screenshot({ path: path.join(outDir, '11-mobile-sync.png'), fullPage: true })
-  await page.getByTestId('mobile-nav-entries').click()
-  await page.getByTestId('settings-button').click()
-  await page.waitForTimeout(260)
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await page.screenshot({ path: path.join(outDir, '12-mobile-settings.png'), fullPage: true })
+  await page.getByLabel('Search entries').fill('')
+  await page.getByRole('tab', { name: 'Storage', exact: true }).click()
+  await expect(page.getByTestId('sync-pane')).toContainText('Local notebook')
+  await expect(page.getByTestId('sync-pane')).not.toContainText(/Google|Drive|OAuth|sign in/i)
+  await page.screenshot({ path: path.join(outputRoot, 'mac-notebook-local-storage.png'), fullPage: true })
 })

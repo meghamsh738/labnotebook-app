@@ -34,8 +34,8 @@ test('journal repositories isolate accounts without changing object-store schema
   const result = await page.evaluate(async () => {
     const { createJournalRepositories, JOURNAL_DB_VERSION, JOURNAL_STORES } = await import('/src/sync/repositories.ts')
     const dbName = `p0-account-scope-${crypto.randomUUID()}`
-    const accountA = await createJournalRepositories({ dbName, accountScope: 'google:account-a' })
-    const accountB = await createJournalRepositories({ dbName, accountScope: 'google:account-b' })
+    const accountA = await createJournalRepositories({ dbName, accountScope: 'legacy:account-a' })
+    const accountB = await createJournalRepositories({ dbName, accountScope: 'legacy:account-b' })
     const unscoped = await createJournalRepositories({ dbName })
     await accountA.meta.put({ id: 'owner', updatedAt: new Date().toISOString(), value: 'account-a' })
     await accountB.meta.put({ id: 'owner', updatedAt: new Date().toISOString(), value: 'account-b' })
@@ -56,94 +56,6 @@ test('journal repositories isolate accounts without changing object-store schema
     storeNames: ['attachments', 'blobs', 'conflicts', 'devices', 'entries', 'fileBoxItems', 'meta', 'syncQueue', 'tombstones', 'transfers'],
     version: 3,
   })
-})
-
-test('Drive transaction journal survives browser recreation and isolates account scopes', async ({ page }) => {
-  await page.goto('/')
-
-  const result = await page.evaluate(async () => {
-    const {
-      DriveTransactionJournal,
-      IndexedDbDriveTransactionPersistence,
-    } = await import('/src/sync/driveTransactionJournal.ts')
-    const { hashJsonSha256 } = await import('/src/sync/hashing.ts')
-    const suffix = crypto.randomUUID()
-    const scopeA = `transaction-account-a-${suffix}`
-    const scopeB = `transaction-account-b-${suffix}`
-    const manifest = { version: 1, provider: 'google-drive' }
-    const inputStateHash = await hashJsonSha256({ local: 'before' })
-    const contentHash = await hashJsonSha256(manifest)
-    const planHash = await hashJsonSha256({ inputStateHash, contentHash, suffix })
-    const plan = {
-      operationId: planHash,
-      planHash,
-      inputStateHash,
-      createdAt: '2026-08-09T10:00:00.000Z',
-      writes: [{
-        id: await hashJsonSha256({ path: 'manifest.json', contentHash }),
-        kind: 'manifest' as const,
-        path: 'manifest.json',
-        value: manifest,
-        contentHash,
-        appProperties: { entityType: 'manifest' },
-        precondition: { kind: 'must-not-exist' as const, operationId: `create-${suffix}` },
-      }],
-      finalSnapshot: { entries: {} },
-      finalMeta: { entryHashes: {} },
-      result: { pushedEntries: 0 },
-    }
-    const first = new DriveTransactionJournal(new IndexedDbDriveTransactionPersistence())
-    await first.begin(scopeA, plan)
-    await first.markRunning(scopeA, plan.operationId)
-
-    const recreated = new DriveTransactionJournal(new IndexedDbDriveTransactionPersistence())
-    const recovered = await recreated.latestIncomplete(scopeA)
-    const otherAccount = await recreated.latestIncomplete(scopeB)
-    let immutable = false
-    try {
-      await recreated.begin(scopeA, { ...plan, writes: [{ ...plan.writes[0], path: 'changed.json' }] })
-    } catch {
-      immutable = true
-    }
-    const competingHash = await hashJsonSha256({ competing: true, suffix })
-    let competingPlanBlocked = false
-    try {
-      await recreated.begin(scopeA, {
-        ...plan,
-        operationId: competingHash,
-        planHash: competingHash,
-        createdAt: '2026-08-09T10:00:01.000Z',
-      })
-    } catch {
-      competingPlanBlocked = true
-    }
-    await recreated.markCompleted(scopeA, plan.operationId)
-    await recreated.begin(scopeA, {
-      ...plan,
-      operationId: competingHash,
-      planHash: competingHash,
-      createdAt: '2026-08-09T10:00:01.000Z',
-    })
-    await recreated.markCompleted(scopeA, competingHash)
-    const retainedCompleted = await new IndexedDbDriveTransactionPersistence().list(scopeA)
-    return {
-      state: recovered?.state,
-      operationId: recovered?.plan.operationId,
-      otherAccount: Boolean(otherAccount),
-      immutable,
-      competingPlanBlocked,
-      retainedCompleted: retainedCompleted.length,
-      serialized: JSON.stringify(recovered),
-    }
-  })
-
-  expect(result.state).toBe('running')
-  expect(result.operationId).toMatch(/^[0-9a-f]{64}$/)
-  expect(result.otherAccount).toBe(false)
-  expect(result.immutable).toBe(true)
-  expect(result.competingPlanBlocked).toBe(true)
-  expect(result.retainedCompleted).toBe(1)
-  expect(result.serialized).not.toMatch(/access.?token|refresh.?token|session.?url|email/i)
 })
 
 test('IndexedDbBlobStore persists and verifies attachment blobs', async ({ page }) => {
@@ -178,7 +90,7 @@ test('IndexedDbBlobStore persists and verifies attachment blobs', async ({ page 
   expect(result.verifyMissing).toEqual({ ok: false, missing: true })
 })
 
-test('IndexedDbJournalStore persists snapshots and sync checkpoints', async ({ page }) => {
+test('IndexedDbJournalStore persists snapshots and local metadata', async ({ page }) => {
   await page.goto('/')
 
   const result = await page.evaluate(async () => {
@@ -230,7 +142,6 @@ test('IndexedDbJournalStore persists snapshots and sync checkpoints', async ({ p
       entryHashes: { [entry.id]: 'hash-entry' },
       attachmentHashes: {},
       lastSyncedAt: '2026-05-24T10:00:00.000Z',
-      driveChangesToken: '12',
     })
     const restored = await store.getSnapshot()
     const meta = await store.getMeta()
@@ -238,7 +149,6 @@ test('IndexedDbJournalStore persists snapshots and sync checkpoints', async ({ p
       entryTitle: restored.entries[entry.id]?.title,
       deviceId: restored.device?.id,
       metaHash: meta.entryHashes[entry.id],
-      token: meta.driveChangesToken,
     }
   })
 
@@ -246,7 +156,6 @@ test('IndexedDbJournalStore persists snapshots and sync checkpoints', async ({ p
     entryTitle: 'Repository entry',
     deviceId: expect.stringMatching(/^dev-/),
     metaHash: 'hash-entry',
-    token: '12',
   })
 })
 

@@ -228,7 +228,6 @@ export async function restoreJournalBackup(params: {
         cacheKey: restoredId,
         cachedPath: undefined,
         thumbnail: undefined,
-        driveFileId: undefined,
         storagePath: localAttachmentPath(attachment.filename),
         offlineUnavailable: !restoredId,
         pinnedOffline: true,

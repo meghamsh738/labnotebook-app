@@ -1,6 +1,4 @@
-const ACCOUNT_ID = 'local-workspace'
-const ACCOUNT_PREFIX = `labnote.account.${ACCOUNT_ID}`
-const LOCAL_ACCOUNT_PREFIX = 'labnote.account.local-primary-v1'
+const ACCOUNT_PREFIX = 'labnote.account.local-primary-v1'
 const SEED_VERSION = '2026-01-17-daily-entry'
 
 const pad = (value) => String(value).padStart(2, '0')
@@ -315,7 +313,6 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       storagePath: 'review/evidence/microglia_field_07.tif',
       contentType: 'image/tiff',
       mimeType: 'image/tiff',
-      driveFileId: 'review-file-image-07',
       syncStatus: 'synced',
       createdAt: today.timestamp,
       updatedAt: today.timestamp,
@@ -330,7 +327,6 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       storagePath: 'review/evidence/TNF_timecourse_quantification.csv',
       contentType: 'text/csv',
       mimeType: 'text/csv',
-      driveFileId: 'review-file-csv-01',
       syncStatus: 'synced',
       createdAt: today.timestamp,
       updatedAt: today.timestamp,
@@ -345,7 +341,6 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       storagePath: 'review/evidence/TNF_stimulation_plate_map.pdf',
       contentType: 'application/pdf',
       mimeType: 'application/pdf',
-      driveFileId: 'review-file-pdf-01',
       syncStatus: 'synced',
       createdAt: today.timestamp,
       updatedAt: today.timestamp,
@@ -360,7 +355,6 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       storagePath: 'review/evidence/IL17KO_CD68_20x_field03.tif',
       contentType: 'image/tiff',
       mimeType: 'image/tiff',
-      driveFileId: 'review-file-if-03',
       syncStatus: 'remote-available',
       createdAt: yesterday.timestamp,
       updatedAt: yesterday.timestamp,
@@ -375,7 +369,6 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       storagePath: 'review/evidence/IL17KO_microglia_panel_batch2.fcs',
       contentType: 'application/octet-stream',
       mimeType: 'application/octet-stream',
-      driveFileId: 'review-file-fcs-02',
       syncStatus: 'synced',
       createdAt: twoDaysAgo.timestamp,
       updatedAt: twoDaysAgo.timestamp,
@@ -390,7 +383,6 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       storagePath: 'review/inbox/TNF_repeat_rep2.csv',
       contentType: 'text/csv',
       mimeType: 'text/csv',
-      driveFileId: 'review-inbox-csv-02',
       syncStatus: 'remote-available',
       createdAt: today.timestamp,
       updatedAt: today.timestamp,
@@ -479,7 +471,6 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       status: 'available',
       createdAt: today.timestamp,
       updatedAt: today.timestamp,
-      driveFileId: 'review-inbox-csv-02',
     },
     {
       id: 'review-filebox-image',
@@ -507,14 +498,13 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       fromDeviceName: 'Lab phone',
       toDeviceId: 'review-device-desktop',
       toDeviceName: 'Lab desktop',
-      provider: 'google-drive',
+      provider: 'local',
       status: 'available',
       bytesTotal: 39936,
       bytesTransferred: 39936,
       createdAt: today.timestamp,
       updatedAt: today.timestamp,
       completedAt: today.timestamp,
-      driveFileId: 'review-inbox-csv-02',
     },
     {
       id: 'review-transfer-image',
@@ -526,7 +516,7 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       fromDeviceName: 'Lab phone',
       toDeviceId: 'review-device-desktop',
       toDeviceName: 'Lab desktop',
-      provider: 'google-drive',
+      provider: 'local',
       status: 'queued',
       bytesTotal: 18769510,
       bytesTransferred: 0,
@@ -535,28 +525,9 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
     },
   ]
 
-  const driveConnection = {
-    provider: 'google-drive',
-    storageMode: 'google-drive',
-    clientId: '',
-    folderName: 'Easylab Lab Notebook',
-    folderId: 'review-workspace',
-    connectedAccount: {
-      provider: 'google',
-      email: 'researcher@example.invalid',
-      name: 'Researcher',
-      subject: ACCOUNT_ID,
-      storageScope: ACCOUNT_ID,
-    },
-    connectedAt: sixDaysAgo.timestamp,
-    lastSyncAt: today.timestamp,
-    status: 'ready',
-  }
-
   const storage = {
     'labnote.seedVersion': SEED_VERSION,
     'labnote.setupComplete': '1',
-    'labnote.connected.googleDrive': JSON.stringify(driveConnection),
     [`${ACCOUNT_PREFIX}.labnote.projects`]: JSON.stringify(projects),
     [`${ACCOUNT_PREFIX}.labnote.experiments`]: JSON.stringify(experiments),
     [`${ACCOUNT_PREFIX}.labnote.entries`]: JSON.stringify(Object.fromEntries(entries.map((entry) => [entry.id, entry]))),
@@ -575,14 +546,6 @@ export function buildUiReviewFixture(referenceDate = new Date()) {
       lastSeenAt: today.timestamp,
       appVersion: 'review',
     }),
-  }
-
-  // The same fictional notebook must be available on the normal offline route,
-  // whose durable scope is intentionally different from the review Drive user.
-  for (const [key, value] of Object.entries(storage)) {
-    if (key.startsWith(`${ACCOUNT_PREFIX}.`)) {
-      storage[key.replace(ACCOUNT_PREFIX, LOCAL_ACCOUNT_PREFIX)] = value
-    }
   }
 
   return {

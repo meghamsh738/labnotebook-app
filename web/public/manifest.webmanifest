@@ -1,7 +1,7 @@
 {
   "name": "Easylab Lab Notebook",
   "short_name": "Lab Notebook",
-  "description": "Daily lab notes, entry file boxes, attachments, and Google Drive sync.",
+  "description": "Daily lab notes, editable tables, images and attachments in your local workspace.",
   "start_url": "/?pwa=1",
   "scope": "/",
   "display": "standalone",

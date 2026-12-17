@@ -556,7 +556,7 @@ await fs.writeFile(path.join(outDir, 'diagnostics-summary.json'), JSON.stringify
 
 await fs.writeFile(path.join(outDir, 'SCREENSHOTS_MANIFEST.md'), `# Easylab UI Review Screenshot Manifest
 
-Generated from the local development preview with fabricated review-only data. No real account, Drive, or lab data is present.
+Generated from the local development preview with fabricated review-only data. No real lab data is present.
 
 ## Fixture
 
@@ -590,7 +590,7 @@ ${failedStates.length ? `Review diagnostics.json for ${failedStates.length} fail
 
 await fs.writeFile(path.join(outDir, 'CURRENT_STATE_AND_GOAL.md'), `# Easylab Current State And Review Goal
 
-Easylab is a Google Drive-backed research journal shared across web/PWA, Electron desktop, and Capacitor Android. Local storage is an offline cache scoped to the connected Google account.
+EasyLab is a local research journal with optional mounted workspace folders.
 
 ## Product Goal
 
@@ -608,8 +608,6 @@ Make the application feel like a finished professional note-taking product for l
 
 ## Technical Constraints
 
-- Preserve Google Drive account-first sync
-- Preserve Drive schema and folder layout
 - Preserve token storage and account isolation
 - Preserve the shared React UI used by PWA, Electron, and Capacitor
 - Do not recommend a custom backend as part of this UI pass
@@ -617,7 +615,7 @@ Make the application feel like a finished professional note-taking product for l
 
 await fs.writeFile(path.join(outDir, 'PROMPT_FOR_EXTENDED_PRO.md'), `You are reviewing Easylab as a near-release professional research journal, not as a prototype or developer dashboard.
 
-The attached contact sheets and full-resolution screenshots show the same fabricated notebook across desktop (1212x656 and 1440x900), tablet (820x1180), and phone (390x844). The capture process exercised view/edit mode, the editor More menu, workbook keyboard movement, populated and blank entries, Files, Details, Inbox, Protocols, global Files search, Google Drive Sync, and Settings.
+The attached contact sheets and full-resolution screenshots show the same fabricated notebook across desktop (1212x656 and 1440x900), tablet (820x1180), and phone (390x844). The capture process exercised view/edit mode, the editor More menu, workbook keyboard movement, populated and blank entries, Files, Details, Inbox, Protocols, global Files search, and Settings.
 
 Please perform a deep UI and interaction review. Pay special attention to the problems already observed:
 
@@ -643,7 +641,7 @@ Return a decision-complete Codex roadmap with:
 6. Accessibility risks visible from the evidence and additional checks required beyond screenshots.
 7. A practical implementation sequence for React/CSS with acceptance criteria and regression tests.
 
-Constraints: preserve Google Drive account-first behavior, Drive schema, OAuth/token storage, account-scoped offline cache, and the shared React/Capacitor/Electron product. Do not propose a paid backend or a native rewrite in this pass. Do not include generic design advice; every recommendation should point to visible evidence and tell Codex what to change.
+Preserve local-only operation, existing records, keyboard access and attachment handling.
 `)
 
 console.log(outDir)

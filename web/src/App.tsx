@@ -1,4 +1,4 @@
-﻿import type React from 'react'
+import type React from 'react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { createEditor, Editor, Element as SlateElement, Node, Path, Point, Range, Text, Transforms } from 'slate'
 import { HistoryEditor, withHistory } from 'slate-history'
@@ -7,7 +7,7 @@ import { Slate, Editable, withReact, ReactEditor, useSlateStatic } from 'slate-r
 import { createPortal } from 'react-dom'
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib'
 import type { RenderElementProps, RenderLeafProps } from 'slate-react'
-import { cacheFile, deleteCachedFile, deleteCachedFileFromScope, getCachedFile, getCachedFileReadonly } from './idb'
+import { cacheFile, getCachedFile, getCachedFileReadonly } from './idb'
 import { writeFileToCache, restoreCacheHandle, ensureCacheDir, pickCacheDir, clearCacheHandle } from './fileCache'
 import { GuidedTutorial, type TutorialStep } from './GuidedTutorial'
 import './App.css'
@@ -15,6 +15,11 @@ import './experience.css'
 import './App.final.css'
 import './NotebookFocus.css'
 import './FocusSuite.css'
+import EntryNavigator from './EntryNavigator'
+import { NotebookImage, DrawingSurface } from './NotebookMedia'
+import { PasteGrid } from './paste-grid/PasteGrid'
+import { parseGrid, serializeGrid } from './paste-grid/paste-grid.js'
+import './NotebookPage.css'
 import logoMark from './assets/logo.svg'
 import { sampleData, seedVersion } from './data/sampleData'
 import type {
@@ -30,48 +35,32 @@ import type {
   ListItem,
   PinnedRegion,
   SyncConflict,
-  SyncManifest,
   TextRun,
   TombstoneRecord,
   TransferRecord,
   ListStyle,
   WorkbookCellStyle,
-  DrawingStroke,
 } from './domain/types'
 import {
   CONNECTED_STORAGE_KEYS,
-  DRIVE_ROOT_FOLDER,
   createDeviceProfile,
-  createManifest,
   loadJson,
   makeFileBoxItem,
   makeTransferRecord,
-  normalizeDriveConnection,
-  resolveGoogleAccountStorageScope,
-  resolveDriveClientId,
-  fileSizeLabel,
   saveJson,
   transferStatusLabel,
-  type DriveConnectionState,
-  type GoogleAccountProfile,
 } from './sync/connectedSync'
 import {
   hashBlobSha256,
   hydrateOrMigrateJournalSnapshot,
   persistJournalSnapshot,
   type JournalHydrationResult,
-  type JournalSnapshot,
 } from './sync/dataCore'
 import { IndexedDbBlobStore } from './sync/blobStore'
 import { createJournalRepositories } from './sync/repositories'
 import {
   createIndexedDbJournalStore,
-  downloadAttachmentBlob,
-  resolveSyncConflict as resolveStoredSyncConflict,
-  syncOnce,
-  type SyncEngineResult,
 } from './sync/syncEngine'
-import { GoogleDriveSyncProvider } from './sync/syncProvider'
 import {
   createJournalBackup,
   parseJournalBackup,
@@ -79,6 +68,30 @@ import {
   type JournalBackupRestoreResult,
 } from './sync/backup'
 import { LOCAL_WORKSPACE_SCOPE, readCachedAttachmentBlob, readCachedNotebookSources, type CachedNotebookSource } from './localWorkspace'
+
+declare module './domain/types' {
+  interface Attachment { localFileId?: string }
+  interface FileBoxItem { localFileId?: string }
+  interface TransferRecord { localFileId?: string }
+}
+
+type LocalAccountProfile = { email: string; name?: string; picture?: string; subject?: string; storageScope?: string }
+type LocalConnectionState = {
+  storageMode: 'local-only'
+  folderName: string
+  folderId?: string
+  connectedAccount?: LocalAccountProfile
+  connectedAt?: string
+  lastSyncAt?: string
+  status: 'ready' | 'error'
+  lastError?: string
+}
+
+const LOCAL_ROOT_FOLDER = 'Easylab Lab Notebook'
+const normalizeLocalConnection = (_value: unknown): LocalConnectionState => { void _value; return { storageMode: 'local-only', folderName: LOCAL_ROOT_FOLDER, status: 'ready' } }
+const createDevLocalPreviewConnection = (value: LocalConnectionState) => value
+const localAccountStorageId = (_account?: LocalAccountProfile) => { void _account; return LOCAL_WORKSPACE_SCOPE }
+const isLocalWorkspaceReady = (_connection: LocalConnectionState) => { void _connection; return true }
 
 function extractPortablePackageMetadata(value: unknown): Attachment['portablePackage'] {
   if (!isRecord(value)) return undefined
@@ -144,24 +157,11 @@ type AppPaths = {
 
 type AppPane = 'entries' | 'protocols' | 'file-hub' | 'devices' | 'transfers' | 'sync' | 'settings'
 
-type DriveSyncSummary = SyncEngineResult & {
-  syncedAt: string
-}
-
 type BackupStatus = {
   ok: boolean
   message: string
   result?: JournalBackupRestoreResult
 } | null
-
-type StorageHealth = {
-  checked: boolean
-  supported: boolean
-  persisted?: boolean
-  usage?: number
-  quota?: number
-  error?: string
-}
 
 type DateRange = {
   start: string
@@ -180,7 +180,7 @@ type UiIconName =
   | 'desktop'
   | 'device'
   | 'download'
-  | 'drive'
+  | 'local'
   | 'edit'
   | 'file'
   | 'folder'
@@ -242,7 +242,7 @@ function UiIcon({ name, className, title }: { name: UiIconName; className?: stri
       return <svg {...common}>{titleNode}<rect x="3.5" y="5" width="13.2" height="9.8" rx="2.1" /><path d="M7.8 18.8h5" /><path d="M10.3 14.8v4" /><rect x="16.2" y="8.2" width="4.3" height="9.8" rx="1.4" /><path d="M17.7 15.8h1.3" /></svg>
     case 'download':
       return <svg {...common}>{titleNode}<path d="M12 4v10" /><path d="m7.5 10 4.5 4.5L16.5 10" /><path d="M5 20h14" /></svg>
-    case 'drive':
+    case 'local':
       return <svg {...common}>{titleNode}<path d="M12 3.8 21 18.8H3L12 3.8Z" /><path d="m8.6 11.5 3.4-5.7 3.4 5.7" /><path d="M8.2 18.8 12 12.3l3.8 6.5" /></svg>
     case 'edit':
       return <svg {...common}>{titleNode}<path d="M4 20h4.6L19.3 9.3a2.1 2.1 0 0 0 0-3l-1.6-1.6a2.1 2.1 0 0 0-3 0L4 15.4V20Z" /><path d="m13.7 5.7 4.6 4.6" /></svg>
@@ -299,127 +299,32 @@ function newId(prefix: string) {
   return `${prefix}${crypto.randomUUID?.() ?? Math.random().toString(36).slice(2)}`
 }
 
-function logDriveSyncDebug(event: string, details?: unknown) {
-  if (typeof window === 'undefined') return
-  if (window.localStorage.getItem('labnote.debugSync') !== '1') return
-  console.info('[LabNote Drive Sync]', event, details ?? '')
-}
-
 const SEED_VERSION_KEY = 'labnote.seedVersion'
 const ACCOUNT_STORAGE_PREFIX = 'labnote.account'
-const LEGACY_STORAGE_OWNER_KEY = 'labnote.legacyCacheOwner'
 
-function googleAccountStorageId(account?: GoogleAccountProfile) {
-  return resolveGoogleAccountStorageScope(account)
+function accountScopedStorageKey(baseKey: string, _legacyAccount?: unknown) {
+  void _legacyAccount
+  return `${ACCOUNT_STORAGE_PREFIX}.${LOCAL_WORKSPACE_SCOPE}.${baseKey}`
 }
 
-function accountScopedStorageKey(baseKey: string, account?: GoogleAccountProfile) {
-  const scope = googleAccountStorageId(account) || LOCAL_WORKSPACE_SCOPE
-  return `${ACCOUNT_STORAGE_PREFIX}.${scope}.${baseKey}`
-}
-
-function readAccountScopedJson<T>(baseKey: string, fallback: T, account?: GoogleAccountProfile): T {
+function readAccountScopedJson<T>(baseKey: string, fallback: T, _legacyAccount?: unknown): T {
+  void _legacyAccount
   if (typeof window === 'undefined') return fallback
-  const accountId = googleAccountStorageId(account)
-  let allowLegacyFallback = !accountId
-  if (accountId) {
-    try {
-      const legacyOwner = window.localStorage.getItem(LEGACY_STORAGE_OWNER_KEY)
-      if (legacyOwner) {
-        allowLegacyFallback = legacyOwner === accountId
-      } else if (hasLegacyNotebookCache()) {
-        window.localStorage.setItem(LEGACY_STORAGE_OWNER_KEY, accountId)
-        allowLegacyFallback = true
-      }
-    } catch (err) {
-      console.warn('Unable to verify legacy cache ownership', err)
-    }
-  }
-  const keys = accountId
-    ? [accountScopedStorageKey(baseKey, account), ...(allowLegacyFallback ? [baseKey] : [])]
-    : [accountScopedStorageKey(baseKey)]
-  for (const key of keys) {
+  for (const key of [accountScopedStorageKey(baseKey), baseKey]) {
     try {
       const raw = window.localStorage.getItem(key)
       if (raw) return JSON.parse(raw) as T
-    } catch (err) {
-      console.warn(`Unable to read cached ${baseKey}`, err)
+    } catch (error) {
+      console.warn(`Unable to read cached ${baseKey}`, error)
     }
   }
   return fallback
 }
 
-function writeAccountScopedJson<T>(baseKey: string, value: T, account?: GoogleAccountProfile) {
+function writeAccountScopedJson<T>(baseKey: string, value: T, _legacyAccount?: unknown) {
+  void _legacyAccount
   if (typeof window === 'undefined') return
-  window.localStorage.setItem(accountScopedStorageKey(baseKey, account), JSON.stringify(value))
-}
-
-function accountMigrationStorageKey(account?: GoogleAccountProfile) {
-  const accountId = googleAccountStorageId(account)
-  return accountId ? `${ACCOUNT_STORAGE_PREFIX}.${accountId}.migration.localNotebookUploaded` : ''
-}
-
-function hasLegacyNotebookCache() {
-  if (typeof window === 'undefined') return false
-  return ['labnote.entries', 'labnote.attachments', 'labnote.projects', 'labnote.experiments', 'labnote.protocols']
-    .some((key) => Boolean(window.localStorage.getItem(key)))
-}
-
-function isDriveWorkspaceReady(connection: DriveConnectionState) {
-  const hasAccount = Boolean(connection.connectedAccount?.email || connection.connectedAccount?.subject)
-  const hasSignedInCache = Boolean(hasAccount && (connection.connectedAt || connection.lastSyncAt))
-  return connection.storageMode === 'google-drive' &&
-    Boolean(connection.folderId) &&
-    hasAccount &&
-    connection.status !== 'needs-auth' &&
-    connection.status !== 'disconnected' &&
-    (connection.status !== 'error' || hasSignedInCache)
-}
-
-function isLocalDevBuild() {
-  return Boolean((import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.DEV)
-}
-
-function isDevDrivePreviewMode() {
-  if (typeof window === 'undefined' || !isLocalDevBuild()) return false
-  return new URLSearchParams(window.location.search).has('devDrivePreview')
-}
-
-function createDevDrivePreviewConnection(existing: DriveConnectionState): DriveConnectionState {
-  return {
-    ...existing,
-    storageMode: 'google-drive',
-    folderId: existing.folderId || 'local-drive-workspace',
-    connectedAccount: existing.connectedAccount ?? {
-      provider: 'google',
-      email: '',
-      name: 'Google Drive',
-      subject: 'local-workspace',
-    },
-    connectedAt: existing.connectedAt ?? new Date().toISOString(),
-    status: 'ready',
-    lastError: undefined,
-  }
-}
-
-function authGateErrorMessage(error?: string) {
-  if (!error) return ''
-  if (/popup window closed/i.test(error)) {
-    return 'Sign-in was closed before it finished. Try again when you are ready.'
-  }
-  if (/embedded browser|brave|chrome|codex/i.test(error)) {
-    return 'Google sign-in cannot finish inside this embedded browser. Open the app in Brave or Chrome for this local build.'
-  }
-  if (/oauth|client id|not configured/i.test(error)) {
-    return 'Google sign-in is not configured for this build yet.'
-  }
-  if (/timed out|finish loading/i.test(error)) {
-    return 'Google sign-in took too long. Check the browser popup, then try again.'
-  }
-  if (/authorization was cancelled|unregistered_on_api_console|not registered/i.test(error)) {
-    return 'Google Drive could not connect. For Android builds, check that the app package and SHA-1 fingerprint are registered in Google Cloud.'
-  }
-  return 'Google Drive could not connect. Please try again.'
+  window.localStorage.setItem(accountScopedStorageKey(baseKey), JSON.stringify(value))
 }
 
 const joinSuggestedPath = (root: string, leaf: string) => {
@@ -692,7 +597,14 @@ const getWorkbookStylesForEntry = (entry?: Entry | null) =>
   normalizeWorkbookStyles(getWorkbookBlock(entry)?.styles)
 
 const getNoteBlocksForEntry = (entry?: Entry | null) =>
-  entry?.content.filter((block) => block.type !== 'workbook') ?? [{ id: 'b-empty', type: 'paragraph', text: '' } satisfies Block]
+  entry?.content.filter((block) => block.type !== 'workbook' || block.id !== getWorkbookBlock(entry)?.id) ?? [{ id: 'b-empty', type: 'paragraph', text: '' } satisfies Block]
+
+// Keep workbook placeholders in the editor so their position and any additional
+// imported workbooks survive a text edit. The first workbook is edited below.
+const getEditorBlocksForEntry = (entry?: Entry | null) =>
+  entry?.content ?? [{ id: 'b-empty', type: 'paragraph', text: '' } satisfies Block]
+
+let commitActiveNotebookEditor: (() => Promise<void>) | undefined
 
 const parseEntryMarkdown = (markdown: string, folderName: string): ParsedMarkdownEntry | null => {
   const lines = markdown.split(/\r?\n/)
@@ -1136,23 +1048,6 @@ function normalizeEntryForLoad(entry: Entry): Entry {
   return condenseLegacyDailyEntry(ensureEntryDateBucket(applyLockedTemplateHeadings(entry)))
 }
 
-function readAccountJournalFallback(account: GoogleAccountProfile, device: DeviceProfile): JournalSnapshot {
-  const entries = readAccountScopedJson<Record<string, Entry>>('labnote.entries', {}, account)
-  return {
-    entries: Object.fromEntries(
-      Object.entries(entries).map(([id, entry]) => [id, normalizeEntryForLoad(entry)])
-    ),
-    attachments: readAccountScopedJson<Attachment[]>('labnote.attachments', [], account),
-    fileBoxItems: readAccountScopedJson<FileBoxItem[]>(CONNECTED_STORAGE_KEYS.fileBox, [], account),
-    transfers: readAccountScopedJson<TransferRecord[]>(CONNECTED_STORAGE_KEYS.transfers, [], account),
-    conflicts: readAccountScopedJson<SyncConflict[]>(CONNECTED_STORAGE_KEYS.conflicts, [], account),
-    tombstones: readAccountScopedJson<TombstoneRecord[]>('labnote.tombstones', [], account),
-    device: createDeviceProfile(
-      readAccountScopedJson<Partial<DeviceProfile> | null>(CONNECTED_STORAGE_KEYS.device, device, account) ?? device
-    ),
-  }
-}
-
 function buildTemplate(templateId: EntryTemplateId, entryId: string, nowIso: string): { content: Block[]; pinnedRegions: PinnedRegion[] } {
   if (templateId === 'blank') {
     return {
@@ -1413,7 +1308,7 @@ function safeFileName(name: string): string {
 }
 
 const isLikelyUrl = (value: string) => /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(value)
-const isWindowsDriveRoot = (value: string) => /^[a-zA-Z]:[\\/]*$/.test(value)
+const isWindowsLocalRoot = (value: string) => /^[a-zA-Z]:[\\/]*$/.test(value)
 const shortEntryId = (entryId: string) => entryId.replace(/^entry-/, '').slice(0, 8) || entryId
 const entryBundleFolderName = (entry: Entry) => safeFileName(`${entry.dateBucket}-${shortEntryId(entry.id)}`)
 const entryBundleFileBase = (entry: Entry) => safeFileName(`${entry.dateBucket}-${entry.title}`) || 'entry'
@@ -1458,7 +1353,7 @@ const ensureEntryDateBucket = (entry: Entry) => {
 const normalizeSyncRoot = (value: string) => {
   const trimmed = value.trim()
   if (!trimmed) return ''
-  if (isWindowsDriveRoot(trimmed)) {
+  if (isWindowsLocalRoot(trimmed)) {
     return `${trimmed[0]}:\\`
   }
   return trimmed.replace(/[\\/]+$/, '')
@@ -1478,7 +1373,7 @@ const resolveRelativePath = (root: string, value: string) => {
   if (isAbsolutePath(cleaned)) return cleaned
 
   const separator = isLikelyUrl(root) ? '/' : root.startsWith('\\\\') || root.includes('\\') || /^[a-zA-Z]:/.test(root) ? '\\' : '/'
-  const rootBase = isWindowsDriveRoot(root) ? root.replace(/[\\/]*$/, '') : root.replace(/[\\/]+$/, '')
+  const rootBase = isWindowsLocalRoot(root) ? root.replace(/[\\/]*$/, '') : root.replace(/[\\/]+$/, '')
   const leaf = cleaned.replace(/^[\\/]+/, '')
   return `${rootBase}${separator}${leaf}`
 }
@@ -1495,7 +1390,7 @@ function downloadBlob(filename: string, blob: Blob) {
 function attachmentIsRemoteAvailable(attachment: Attachment, localUrl?: string) {
   return (
     attachment.syncStatus === 'remote-available' ||
-    (Boolean(attachment.driveFileId) && !attachment.cacheKey && !attachment.cachedPath && !localUrl)
+    (Boolean(attachment.localFileId) && !attachment.cacheKey && !attachment.cachedPath && !localUrl)
   )
 }
 
@@ -1526,9 +1421,6 @@ type FsDirectoryWithPerm = FileSystemDirectoryHandle & {
   queryPermission?: (descriptor: { mode: FsPermissionMode }) => Promise<PermissionState>
   requestPermission?: (descriptor: { mode: FsPermissionMode }) => Promise<PermissionState>
 }
-type MockSyncOverrides = { noFail?: boolean; failNext?: boolean }
-type MockSyncWindow = Window & { __labnoteMockSync?: MockSyncOverrides }
-type ConflictResolutionAction = 'local-won' | 'remote-won' | 'kept-copy'
 
 function blockToSearchText(block: Block): string {
   switch (block.type) {
@@ -1572,71 +1464,8 @@ function isAbortError(err: unknown): boolean {
   return 'name' in err && (err as { name?: unknown }).name === 'AbortError'
 }
 
-function isInteractiveGoogleAuthError(err: unknown): boolean {
-  const message = err instanceof Error ? err.message : String(err)
-  return /\b(interaction_required|login_required|consent_required|popup|access_denied)\b/i.test(message)
-}
-
-function isUnsupportedEmbeddedGoogleOAuthHost(): boolean {
-  if (typeof window === 'undefined') return false
-  if (window.electronAPI?.requestGoogleDriveAccessToken) return false
-  const params = new URLSearchParams(window.location.search)
-  if (params.has('allowEmbeddedGoogleOAuth')) return false
-  if (params.has('embeddedOAuthWarning') || params.has('codexIab')) return true
-  const userAgent = window.navigator?.userAgent ?? ''
-  const appVersion = window.navigator?.appVersion ?? ''
-  return /\b(Codex|Electron)\b/i.test(`${userAgent} ${appVersion}`)
-}
-
-function accountDisplayName(account?: GoogleAccountProfile) {
-  if (!account) return 'Not connected'
-  return account.name || account.email || 'Google account'
-}
-
-function accountEmailDisplay(account?: GoogleAccountProfile) {
-  return account?.email || 'Google account connected'
-}
-
-function hashString(input: string): number {
-  let h = 2166136261
-  for (let i = 0; i < input.length; i++) {
-    h ^= input.charCodeAt(i)
-    h = Math.imul(h, 16777619)
-  }
-  return h >>> 0
-}
-
-async function mockSyncApi(change: ChangeQueueItem): Promise<void> {
-  await new Promise<void>((resolve) => setTimeout(resolve, 450))
-  if (typeof navigator !== 'undefined' && 'onLine' in navigator && navigator.onLine === false) {
-    throw new Error('Offline')
-  }
-
-  const overrides = (window as unknown as MockSyncWindow).__labnoteMockSync
-  if (overrides?.noFail) return
-  if (overrides?.failNext) {
-    overrides.failNext = false
-    throw new Error('Mock API error (forced)')
-  }
-
-  try {
-    const noFail = window.localStorage.getItem('labnote.mockSync.noFail') === '1'
-    if (noFail) return
-
-    const failNext = window.localStorage.getItem('labnote.mockSync.failNext') === '1'
-    if (failNext) {
-      window.localStorage.removeItem('labnote.mockSync.failNext')
-      throw new Error('Mock API error (forced)')
-    }
-  } catch {
-    // ignore localStorage access errors
-  }
-
-  // Deterministic fail-on-first-try so retries demonstrate UX.
-  const shouldFail = change.attempts === 0 && hashString(change.id) % 5 === 0
-  if (shouldFail) {
-    throw new Error('Mock API error (500)')
-  }
+async function persistQueuedChange(change: ChangeQueueItem): Promise<void> {
+  void change
 }
 
 function blocksToMarkdown(blocks: Block[], attachmentsById: Record<string, Attachment>, attachmentExportPathById: Record<string, string>) {
@@ -2172,28 +2001,28 @@ function App() {
     : false
   // The Mac notebook is local-first. The Suite supplies a folder-isolated
   // storage partition, while the standalone build keeps using browser storage.
-  const devDrivePreview = isDevDrivePreviewMode() && false
-  const driveWorkspaceRequested = false
+  const devLocalPreview = false
+  const localWorkspaceRequested = false
   const localWorkspaceMode = true
-  const bootDriveConnectionRef = useRef<DriveConnectionState | null>(null)
-  if (!bootDriveConnectionRef.current) {
-    const storedDriveConnection = localWorkspaceMode
-      ? normalizeDriveConnection(null)
-      : normalizeDriveConnection(loadJson<Partial<DriveConnectionState> | null>(CONNECTED_STORAGE_KEYS.drive, null))
-    bootDriveConnectionRef.current = devDrivePreview
-      ? createDevDrivePreviewConnection(storedDriveConnection)
-      : driveWorkspaceRequested
-        ? storedDriveConnection
-        : normalizeDriveConnection(null)
+  const bootLocalConnectionRef = useRef<LocalConnectionState | null>(null)
+  if (!bootLocalConnectionRef.current) {
+    const storedLocalConnection = localWorkspaceMode
+      ? normalizeLocalConnection(null)
+      : normalizeLocalConnection(loadJson<Partial<LocalConnectionState> | null>('labnote.localWorkspace', null))
+    bootLocalConnectionRef.current = devLocalPreview
+      ? createDevLocalPreviewConnection(storedLocalConnection)
+      : localWorkspaceRequested
+        ? storedLocalConnection
+        : normalizeLocalConnection(null)
   }
-  const bootDriveConnection = bootDriveConnectionRef.current
-  const bootAccount = bootDriveConnection.connectedAccount
-  const resetSeed = devDrivePreview
+  const bootLocalConnection = bootLocalConnectionRef.current
+  const bootAccount = bootLocalConnection.connectedAccount
+  const resetSeed = devLocalPreview
   const labStoragePath = sampleData.labs[0]?.storageConfig.path ?? ''
   const storedPaths = localWorkspaceMode ? null : readStoredPaths()
   const [appPaths, setAppPaths] = useState<AppPaths>(() => storedPaths ?? suggestedPaths)
   const [setupOpen, setSetupOpen] = useState(() => {
-    if (localWorkspaceMode || devDrivePreview) return false
+    if (localWorkspaceMode || devLocalPreview) return false
     if (isSetupComplete(localWorkspaceMode) || storedPaths) return false
     return !shouldAutoBootstrapMobileSetup()
   })
@@ -2308,13 +2137,12 @@ function App() {
   const [tombstones, setTombstones] = useState<TombstoneRecord[]>(() =>
     readAccountScopedJson<TombstoneRecord[]>('labnote.tombstones', [], bootAccount)
   )
-  const [driveConnection, setDriveConnection] = useState<DriveConnectionState>(() => bootDriveConnection)
-  const journalAccountScope = googleAccountStorageId(driveConnection.connectedAccount) || (localWorkspaceMode ? LOCAL_WORKSPACE_SCOPE : '')
+  const [localConnection] = useState<LocalConnectionState>(() => bootLocalConnection)
+  const journalAccountScope = localAccountStorageId(localConnection.connectedAccount) || (localWorkspaceMode ? LOCAL_WORKSPACE_SCOPE : '')
   const journalRepositoryOptions = useMemo(
     () => journalAccountScope ? { accountScope: journalAccountScope } : undefined,
     [journalAccountScope]
   )
-  const [driveSyncSummary, setDriveSyncSummary] = useState<DriveSyncSummary | null>(null)
   const [attachmentsStore, setAttachmentsStore] = useState<Attachment[]>(() => {
     if (typeof window === 'undefined' || resetSeed) return sampleData.attachments
     try {
@@ -2324,8 +2152,10 @@ function App() {
     }
     return bootAccount || localWorkspaceMode ? [] : sampleData.attachments
   })
+  const notebookSnapshot = useRef({ entries: entryDrafts, attachments: attachmentsStore, fileBoxItems, transfers: transferRecords, conflicts: syncConflicts, tombstones, device: deviceProfile })
+  const [attachmentError, setAttachmentError] = useState('')
+  notebookSnapshot.current = { entries: entryDrafts, attachments: attachmentsStore, fileBoxItems, transfers: transferRecords, conflicts: syncConflicts, tombstones, device: deviceProfile }
   const [backupStatus, setBackupStatus] = useState<BackupStatus>(null)
-  const [migrationNoticeOpen, setMigrationNoticeOpen] = useState(false)
   const [cachedNotebookSources, setCachedNotebookSources] = useState<CachedNotebookSource[]>([])
   const [cachedSourcesLoaded, setCachedSourcesLoaded] = useState(false)
   const [selectedCachedSourceId, setSelectedCachedSourceId] = useState('')
@@ -2383,15 +2213,19 @@ function App() {
     if (shouldAutoBootstrapMobileSetup()) return suggestedPaths.syncRoot
     return labStoragePath
   })
-  const [browserOnline, setBrowserOnline] = useState(
-    typeof navigator === 'undefined' || !('onLine' in navigator) ? true : navigator.onLine
-  )
   const [attachmentUrls, setAttachmentUrls] = useState<Record<string, string>>({})
   const [changeQueue, setChangeQueue] = useState<ChangeQueueItem[]>([])
-  const [syncing, setSyncing] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [fsEnabled, setFsEnabled] = useState(false)
   const [fsNeedsPermission, setFsNeedsPermission] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [wideNotebook, setWideNotebook] = useState(()=>window.matchMedia('(min-width: 901px)').matches)
+  useEffect(()=>{
+    const size = window.matchMedia('(min-width: 901px)')
+    const update = () => setWideNotebook(size.matches)
+    size.addEventListener('change', update)
+    return () => size.removeEventListener('change', update)
+  }, [])
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [mobileCaptureOpen, setMobileCaptureOpen] = useState(false)
@@ -2400,13 +2234,28 @@ function App() {
   const [sharedApiAvailable, setSharedApiAvailable] = useState(false)
   const [sharedStateReady, setSharedStateReady] = useState(false)
   const sharedStateFingerprintRef = useRef('')
-  const autoDriveSyncStartupAttemptedRef = useRef(false)
-  const autoDriveSyncInFlightRef = useRef(false)
   const journalCoreHydratedRef = useRef(false)
   const [journalCoreStatus, setJournalCoreStatus] = useState<'loading' | 'ready' | 'fallback' | 'error'>('loading')
   const [journalCoreSource, setJournalCoreSource] = useState<JournalHydrationResult['source']>('local-fallback')
   const [journalCoreQueueCount, setJournalCoreQueueCount] = useState(0)
   const [journalCoreError, setJournalCoreError] = useState('')
+
+  useEffect(() => {
+    // The desktop folder bridge calls this before closing. Persist even when
+    // the editor is not open, including checklist changes made in reading mode.
+    const flush = async () => {
+      if (journalCoreStatus === 'loading' || journalCoreStatus === 'error') {
+        throw new Error('The notebook has not finished opening. Please try again.')
+      }
+      await commitActiveNotebookEditor?.()
+      const snapshot = notebookSnapshot.current
+      writeAccountScopedJson('labnote.entries', snapshot.entries)
+      writeAccountScopedJson('labnote.attachments', snapshot.attachments)
+      await persistJournalSnapshot(snapshot, { device: snapshot.device, accountScope: journalAccountScope || undefined })
+    }
+    window.__easyLabCommitEdits = flush
+    return () => { if (window.__easyLabCommitEdits === flush) delete window.__easyLabCommitEdits }
+  }, [journalAccountScope, journalCoreStatus])
 
   useEffect(() => {
     if (!selectedEntryId) return
@@ -2427,35 +2276,35 @@ function App() {
   }, [])
 
   useEffect(() => {
-    writeAccountScopedJson(CONNECTED_STORAGE_KEYS.device, deviceProfile, driveConnection.connectedAccount)
-  }, [deviceProfile, driveConnection.connectedAccount])
+    writeAccountScopedJson(CONNECTED_STORAGE_KEYS.device, deviceProfile, localConnection.connectedAccount)
+  }, [deviceProfile, localConnection.connectedAccount])
 
   useEffect(() => {
-    writeAccountScopedJson(CONNECTED_STORAGE_KEYS.fileBox, fileBoxItems, driveConnection.connectedAccount)
-  }, [driveConnection.connectedAccount, fileBoxItems])
+    writeAccountScopedJson(CONNECTED_STORAGE_KEYS.fileBox, fileBoxItems, localConnection.connectedAccount)
+  }, [localConnection.connectedAccount, fileBoxItems])
 
   useEffect(() => {
-    writeAccountScopedJson(CONNECTED_STORAGE_KEYS.transfers, transferRecords, driveConnection.connectedAccount)
-  }, [driveConnection.connectedAccount, transferRecords])
+    writeAccountScopedJson(CONNECTED_STORAGE_KEYS.transfers, transferRecords, localConnection.connectedAccount)
+  }, [localConnection.connectedAccount, transferRecords])
 
   useEffect(() => {
-    writeAccountScopedJson(CONNECTED_STORAGE_KEYS.conflicts, syncConflicts, driveConnection.connectedAccount)
-  }, [driveConnection.connectedAccount, syncConflicts])
+    writeAccountScopedJson(CONNECTED_STORAGE_KEYS.conflicts, syncConflicts, localConnection.connectedAccount)
+  }, [localConnection.connectedAccount, syncConflicts])
 
   useEffect(() => {
-    writeAccountScopedJson('labnote.tombstones', tombstones, driveConnection.connectedAccount)
-  }, [driveConnection.connectedAccount, tombstones])
+    writeAccountScopedJson('labnote.tombstones', tombstones, localConnection.connectedAccount)
+  }, [localConnection.connectedAccount, tombstones])
 
   useEffect(() => {
-    const { status, lastError, ...safeConnection } = driveConnection
+    const { status, lastError, ...safeConnection } = localConnection
     const persistedConnection = {
       ...safeConnection,
-      status: status === 'syncing' ? 'needs-auth' : status,
+      status,
       lastError,
     }
-    if (!localWorkspaceMode) saveJson(CONNECTED_STORAGE_KEYS.drive, persistedConnection)
-    writeAccountScopedJson(CONNECTED_STORAGE_KEYS.drive, persistedConnection, driveConnection.connectedAccount)
-  }, [driveConnection, localWorkspaceMode])
+    if (!localWorkspaceMode) saveJson('labnote.localWorkspace', persistedConnection)
+    writeAccountScopedJson('labnote.localWorkspace', persistedConnection, localConnection.connectedAccount)
+  }, [localConnection, localWorkspaceMode])
 
   useEffect(() => {
     if (journalCoreHydratedRef.current || resetSeed) {
@@ -2477,7 +2326,7 @@ function App() {
           },
           {
             device: deviceProfile,
-            lastSyncedAt: driveConnection.lastSyncAt,
+            lastSyncedAt: localConnection.lastSyncAt,
             accountScope: journalAccountScope || undefined,
           }
         )
@@ -2696,20 +2545,6 @@ function App() {
   }, [resetSeed, bootAccount])
 
   useEffect(() => {
-    if (!isDriveWorkspaceReady(driveConnection)) return
-    const migrationKey = accountMigrationStorageKey(driveConnection.connectedAccount)
-    if (!migrationKey) return
-    try {
-      if (window.localStorage.getItem(migrationKey) === '1') return
-      if (!hasLegacyNotebookCache()) return
-      window.localStorage.setItem(migrationKey, '1')
-      setMigrationNoticeOpen(true)
-    } catch (err) {
-      console.warn('Unable to mark account cache migration', err)
-    }
-  }, [driveConnection])
-
-  useEffect(() => {
     if (typeof window === 'undefined') return
     if (localWorkspaceMode) return
     try {
@@ -2723,85 +2558,73 @@ function App() {
     if (typeof window === 'undefined') return
     const id = window.setTimeout(() => {
       try {
-        writeAccountScopedJson('labnote.projects', projects, driveConnection.connectedAccount)
+        writeAccountScopedJson('labnote.projects', projects, localConnection.connectedAccount)
       } catch (err) {
         console.warn('Unable to cache projects', err)
       }
     }, 250)
     return () => window.clearTimeout(id)
-  }, [driveConnection.connectedAccount, projects])
+  }, [localConnection.connectedAccount, projects])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
     const id = window.setTimeout(() => {
       try {
-        writeAccountScopedJson('labnote.projectTags', projectTagOptions, driveConnection.connectedAccount)
+        writeAccountScopedJson('labnote.projectTags', projectTagOptions, localConnection.connectedAccount)
       } catch (err) {
         console.warn('Unable to cache project tags', err)
       }
     }, 250)
     return () => window.clearTimeout(id)
-  }, [driveConnection.connectedAccount, projectTagOptions])
+  }, [localConnection.connectedAccount, projectTagOptions])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
     const id = window.setTimeout(() => {
       try {
-        writeAccountScopedJson('labnote.experimentTags', experimentTagOptions, driveConnection.connectedAccount)
+        writeAccountScopedJson('labnote.experimentTags', experimentTagOptions, localConnection.connectedAccount)
       } catch (err) {
         console.warn('Unable to cache experiment tags', err)
       }
     }, 250)
     return () => window.clearTimeout(id)
-  }, [driveConnection.connectedAccount, experimentTagOptions])
+  }, [localConnection.connectedAccount, experimentTagOptions])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
     const id = window.setTimeout(() => {
       try {
-        writeAccountScopedJson('labnote.masterSyncPath', masterSyncPath, driveConnection.connectedAccount)
+        writeAccountScopedJson('labnote.masterSyncPath', masterSyncPath, localConnection.connectedAccount)
       } catch (err) {
         console.warn('Unable to cache master sync path', err)
       }
     }, 250)
     return () => window.clearTimeout(id)
-  }, [driveConnection.connectedAccount, masterSyncPath])
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return
-    const handleOnline = () => setBrowserOnline(true)
-    const handleOffline = () => setBrowserOnline(false)
-    window.addEventListener('online', handleOnline)
-    window.addEventListener('offline', handleOffline)
-    return () => {
-      window.removeEventListener('online', handleOnline)
-      window.removeEventListener('offline', handleOffline)
-    }
-  }, [])
+  }, [localConnection.connectedAccount, masterSyncPath])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
     const id = window.setTimeout(() => {
       try {
-        writeAccountScopedJson('labnote.experiments', experiments, driveConnection.connectedAccount)
+        writeAccountScopedJson('labnote.experiments', experiments, localConnection.connectedAccount)
       } catch (err) {
         console.warn('Unable to cache experiments', err)
       }
     }, 250)
     return () => window.clearTimeout(id)
-  }, [driveConnection.connectedAccount, experiments])
+  }, [localConnection.connectedAccount, experiments])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
     const id = window.setTimeout(() => {
       try {
-        writeAccountScopedJson('labnote.protocols', protocols, driveConnection.connectedAccount)
+        writeAccountScopedJson('labnote.protocols', protocols, localConnection.connectedAccount)
       } catch (err) {
         console.warn('Unable to cache protocols', err)
       }
     }, 250)
     return () => window.clearTimeout(id)
-  }, [driveConnection.connectedAccount, protocols])
+  }, [localConnection.connectedAccount, protocols])
 
   const refreshFsState = useCallback(async () => {
     try {
@@ -2970,12 +2793,12 @@ function App() {
       : selectedExperimentObj?.projectId ?? fallbackProjectId
 
   const openDailyEntry = useCallback(
-    (date: Date, opts?: { autoEdit?: boolean; focusDate?: boolean }) => {
+    (date: Date, opts?: { autoEdit?: boolean; focusDate?: boolean; create?: boolean }) => {
       const nowIso = date.toISOString()
       const dateBucket = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(
         date.getDate()
       ).padStart(2, '0')}`
-      let entry = entryList.find((item) => item.dateBucket === dateBucket)
+      let entry = opts?.create ? undefined : entryList.find((item) => item.dateBucket === dateBucket)
 
       if (!entry) {
         const entryId = newId('entry-')
@@ -2990,9 +2813,9 @@ function App() {
           createdDatetime: nowIso,
           lastEditedDatetime: nowIso,
           authorId: localWorkspaceMode ? 'local-user' : sampleData.users[1]?.id ?? sampleData.users[0]?.id ?? 'me',
-          title: dateOnly.format(date),
+          title: '',
           dateBucket,
-          isDaily: true,
+          isDaily: !opts?.create,
           content,
           tags: [],
           projectTags: [],
@@ -3027,6 +2850,15 @@ function App() {
     [openDailyEntry]
   )
 
+  const afterSave = async (navigate: () => void) => {
+    try {
+      await commitActiveNotebookEditor?.()
+      navigate()
+    } catch (issue) {
+      window.alert('Could not save your edits. Keep the entry open and try again. ' + String(issue))
+    }
+  }
+
   const handleOpenToday = useCallback(() => {
     openDailyEntry(new Date())
   }, [openDailyEntry])
@@ -3042,7 +2874,7 @@ function App() {
     if (activePane !== 'entries') return
     const timer = window.setTimeout(() => {
       if (activePaneRef.current !== 'entries') return
-      openDailyEntry(today, { focusDate: false })
+      openDailyEntry(today, { focusDate: false, autoEdit: !hasToday })
       dailySeededRef.current = true
     }, 0)
     return () => window.clearTimeout(timer)
@@ -3081,7 +2913,7 @@ function App() {
     if (changes.length === 0) return
 
     syncRunningRef.current = true
-    setSyncing(true)
+    setSaving(true)
     try {
       for (const change of changes) {
         const startedAt = new Date().toISOString()
@@ -3100,24 +2932,24 @@ function App() {
         )
 
         try {
-          await mockSyncApi(change)
+          await persistQueuedChange(change)
           setChangeQueue((prev) =>
             prev.map((c) => (c.id === change.id ? { ...c, status: 'synced', lastError: undefined } : c))
           )
         } catch (err) {
-          const message = err instanceof Error ? err.message : 'Sync failed.'
+          const message = err instanceof Error ? err.message : 'Save failed.'
           setChangeQueue((prev) =>
             prev.map((c) => (c.id === change.id ? { ...c, status: 'failed', lastError: message } : c))
           )
         }
       }
     } finally {
-      setSyncing(false)
+      setSaving(false)
       syncRunningRef.current = false
     }
   }, [])
 
-  const syncNow = useCallback(
+  const saveNow = useCallback(
     async (opts?: { entryId?: string; includeFailed?: boolean }) => {
       const includeFailed = opts?.includeFailed ?? true
       const changes = changeQueue.filter((c) => {
@@ -3132,13 +2964,13 @@ function App() {
   )
 
   useEffect(() => {
-    if (syncing) return
+    if (saving) return
     if (!changeQueue.some((c) => c.status === 'pending')) return
     const id = window.setTimeout(() => {
-      void syncNow({ includeFailed: false })
+      void saveNow({ includeFailed: false })
     }, 900)
     return () => window.clearTimeout(id)
-  }, [changeQueue, syncNow, syncing])
+  }, [changeQueue, saveNow, saving])
   const parseSharedStatePayload = useCallback((raw: unknown) => {
     const state = isRecord(raw) && isRecord(raw.state) ? raw.state : raw
     if (!isRecord(state)) return null
@@ -3366,10 +3198,10 @@ function App() {
       setFilterHasFile(false)
 
       try {
-        writeAccountScopedJson('labnote.entries', mergedEntries, driveConnection.connectedAccount)
-        writeAccountScopedJson('labnote.attachments', mergedAttachments, driveConnection.connectedAccount)
-        writeAccountScopedJson('labnote.projects', mergedProjects, driveConnection.connectedAccount)
-        writeAccountScopedJson('labnote.experiments', mergedExperiments, driveConnection.connectedAccount)
+        writeAccountScopedJson('labnote.entries', mergedEntries, localConnection.connectedAccount)
+        writeAccountScopedJson('labnote.attachments', mergedAttachments, localConnection.connectedAccount)
+        writeAccountScopedJson('labnote.projects', mergedProjects, localConnection.connectedAccount)
+        writeAccountScopedJson('labnote.experiments', mergedExperiments, localConnection.connectedAccount)
         if (!localWorkspaceMode && (opts?.enableDiskSync ?? false)) {
           window.localStorage.setItem('labnote.diskSync', '1')
         }
@@ -3393,7 +3225,7 @@ function App() {
     },
     [
       attachmentsStore,
-      driveConnection.connectedAccount,
+      localConnection.connectedAccount,
       entryDrafts,
       experiments,
       localWorkspaceMode,
@@ -3588,25 +3420,25 @@ function App() {
     if (typeof window === 'undefined') return
     const id = window.setTimeout(() => {
       try {
-        writeAccountScopedJson('labnote.entries', entryDrafts, driveConnection.connectedAccount)
+        writeAccountScopedJson('labnote.entries', entryDrafts, localConnection.connectedAccount)
       } catch (err) {
         console.warn('Unable to cache entries', err)
       }
     }, 250)
     return () => window.clearTimeout(id)
-  }, [driveConnection.connectedAccount, entryDrafts])
+  }, [localConnection.connectedAccount, entryDrafts])
 
   useEffect(() => {
     if (typeof window === 'undefined') return
     const id = window.setTimeout(() => {
       try {
-        writeAccountScopedJson('labnote.attachments', attachmentsStore, driveConnection.connectedAccount)
+        writeAccountScopedJson('labnote.attachments', attachmentsStore, localConnection.connectedAccount)
       } catch (err) {
         console.warn('Unable to cache attachments', err)
       }
     }, 250)
     return () => window.clearTimeout(id)
-  }, [attachmentsStore, driveConnection.connectedAccount])
+  }, [attachmentsStore, localConnection.connectedAccount])
 
   useEffect(() => {
     if (
@@ -3628,7 +3460,7 @@ function App() {
         },
         {
           device: deviceProfile,
-          lastSyncedAt: driveConnection.lastSyncAt,
+          lastSyncedAt: localConnection.lastSyncAt,
           accountScope: journalAccountScope || undefined,
         }
       )
@@ -3646,7 +3478,7 @@ function App() {
   }, [
     attachmentsStore,
     deviceProfile,
-    driveConnection.lastSyncAt,
+    localConnection.lastSyncAt,
     entryDrafts,
     fileBoxItems,
     journalAccountScope,
@@ -3694,6 +3526,7 @@ function App() {
   const addAttachments = useCallback(
     async (entryId: string, files: File[]) => {
       if (!files.length) return []
+      setAttachmentError('')
 
       const syncRoot = normalizeSyncRoot(masterSyncPath)
       const entry = entryDrafts[entryId]
@@ -3783,8 +3616,9 @@ function App() {
             cacheKey = `attachment-${id}`
             await writeAttachmentBlobToJournalCore(cacheKey, localFileCopy, journalAccountScope)
           } catch (err) {
-            cacheKey = ''
-            console.warn('Unable to save local attachment copy', err)
+            const message = `Could not save ${file.name} locally. Check available storage and try again. ${err instanceof Error ? err.message : ''}`.trim()
+            setAttachmentError(message)
+            throw new Error(message)
           }
         } else {
           try {
@@ -3809,7 +3643,7 @@ function App() {
             await writeAttachmentBlobToJournalCore(journalBlobKey, file, journalAccountScope || undefined)
             cacheKey = journalBlobKey
           } catch (err) {
-            console.warn('Journal blob cache failed; Drive sync will try legacy attachment cache', err)
+            console.warn('Journal blob cache failed; trying the local attachment cache', err)
           }
         }
 
@@ -3963,483 +3797,48 @@ function App() {
     )
   }, [])
 
-  const prepareJournalCoreSnapshotForAccount = useCallback(async (
-    account: GoogleAccountProfile | string,
-    sourceSnapshot: JournalSnapshot
-  ) => {
-    const accountScope = typeof account === 'string' ? account : googleAccountStorageId(account)
-    if (!accountScope) throw new Error('A local workspace or verified Google account is required before opening a notebook.')
-    const repositories = await createJournalRepositories({ accountScope })
+  const prepareJournalCoreSnapshot = useCallback(async () => {
+    const repositories = await createJournalRepositories({ accountScope: LOCAL_WORKSPACE_SCOPE })
     const blobStore = new IndexedDbBlobStore(repositories)
-    const preparedAttachments = await Promise.all(sourceSnapshot.attachments.map(async (attachment) => {
-      if (attachment.cacheKey && await blobStore.has(attachment.cacheKey)) return attachment
-      const cacheKey =
-        attachment.cacheKey ||
-        (attachment.cachedPath?.startsWith('idb://') ? attachment.cachedPath.replace('idb://', '') : '') ||
-        (attachment.cachedPath?.startsWith('fs://') ? attachment.cachedPath.replace('fs://', '') : '') ||
-        `attachment-${attachment.id}`
-      const blob = await readAttachmentBlob(attachment, attachmentUrls, accountScope)
-      if (!blob) return attachment
-      try {
-        await blobStore.put(cacheKey, blob)
-        return { ...attachment, cacheKey }
-      } catch (err) {
-        console.warn('Unable to stage attachment blob for journal core', attachment.id, err)
-        return attachment
-      }
-    }))
     return {
       repositories,
       blobStore,
       snapshot: {
-        ...sourceSnapshot,
-        attachments: preparedAttachments,
+        entries: entryDrafts,
+        attachments: attachmentsStore,
+        fileBoxItems,
+        transfers: transferRecords,
+        conflicts: syncConflicts,
+        tombstones,
+        device: deviceProfile,
       },
     }
-  }, [attachmentUrls])
+  }, [attachmentsStore, deviceProfile, entryDrafts, fileBoxItems, syncConflicts, tombstones, transferRecords])
 
-  const prepareJournalCoreSnapshot = useCallback(async () => {
-    const accountScope = googleAccountStorageId(driveConnection.connectedAccount) || journalAccountScope
-    if (!accountScope) throw new Error('The local workspace is not ready yet.')
-    return prepareJournalCoreSnapshotForAccount(accountScope, {
-      entries: entryDrafts,
-      attachments: attachmentsStore,
-      fileBoxItems,
-      transfers: transferRecords,
-      conflicts: syncConflicts,
-      tombstones,
-      device: deviceProfile,
-    })
-  }, [
-    attachmentsStore,
-    deviceProfile,
-    driveConnection.connectedAccount,
-    entryDrafts,
-    fileBoxItems,
-    journalAccountScope,
-    prepareJournalCoreSnapshotForAccount,
-    syncConflicts,
-    tombstones,
-    transferRecords,
-  ])
-
-  const runGoogleDriveSync = useCallback(async (options: { silent?: boolean } = {}) => {
-    if (localWorkspaceMode) return
-    if (devDrivePreview) {
-      setDriveConnection((prev) => ({
-        ...createDevDrivePreviewConnection(prev),
-        lastSyncAt: new Date().toISOString(),
-      }))
-      setDriveSyncSummary((prev) => ({
-        pulledEntries: prev?.pulledEntries ?? 0,
-        pushedEntries: prev?.pushedEntries ?? 0,
-        pulledAttachments: prev?.pulledAttachments ?? 0,
-        pushedAttachments: prev?.pushedAttachments ?? 0,
-        uploadedBlobs: prev?.uploadedBlobs ?? 0,
-        downloadedBlobs: prev?.downloadedBlobs ?? 0,
-        pushedTombstones: prev?.pushedTombstones ?? 0,
-        conflicts: prev?.conflicts ?? 0,
-        syncedAt: new Date().toISOString(),
-      }))
-      return
-    }
-    const driveOAuthClient = resolveDriveClientId(driveConnection)
-    if (!driveOAuthClient.clientId) {
-      setDriveConnection((prev) => ({ ...prev, status: 'needs-auth', lastError: 'Google Drive sign-in is not configured for this build.' }))
-      return
-    }
-    if (driveOAuthClient.preferredKind === 'web' && isUnsupportedEmbeddedGoogleOAuthHost()) {
-      if (options.silent) return
-      const appUrl = new URL(window.location.href)
-      appUrl.searchParams.delete('embeddedOAuthWarning')
-      appUrl.searchParams.delete('codexIab')
-      setDriveConnection((prev) => ({
-        ...prev,
-        status: 'needs-auth',
-        lastError: `Google sign-in cannot finish inside this embedded browser. Open ${appUrl.toString()} in Brave or Chrome, then connect Google Drive there.`,
-      }))
-      return
-    }
-
-    setDriveConnection((prev) => ({ ...prev, status: 'syncing', lastError: undefined }))
-    try {
-      logDriveSyncDebug('sync-start', { preferredKind: driveOAuthClient.preferredKind })
-      const desktopClientSecret = driveOAuthClient.preferredKind === 'desktop'
-        ? driveConnection.desktopClientSecret?.trim()
-        : undefined
-      const hasExistingDriveSession = Boolean(driveConnection.folderId || driveConnection.connectedAt || driveConnection.lastSyncAt)
-      const preferredAuthPrompt = driveOAuthClient.preferredKind === 'web' && hasExistingDriveSession ? '' : 'consent'
-      const makeProvider = (authPrompt = preferredAuthPrompt) => new GoogleDriveSyncProvider({
-        clientId: driveOAuthClient.clientId,
-        clientSecret: desktopClientSecret,
-        folderName: driveConnection.folderName || DRIVE_ROOT_FOLDER,
-        folderId: driveConnection.folderId,
-        authPrompt,
-      })
-      let provider = makeProvider()
-      let sessionAccount: GoogleAccountProfile | undefined
-      try {
-        const session = await provider.signIn()
-        sessionAccount = session.account
-      } catch (err) {
-        if (options.silent && isInteractiveGoogleAuthError(err)) {
-          setDriveConnection((prev) => ({
-            ...prev,
-            status: prev.folderId || prev.connectedAt ? 'ready' : 'needs-auth',
-            lastError: undefined,
-          }))
-          return
-        }
-        if (preferredAuthPrompt === '' && !options.silent && isInteractiveGoogleAuthError(err)) {
-          provider = makeProvider('consent')
-          const session = await provider.signIn()
-          sessionAccount = session.account
-        } else {
-          throw err
-        }
-      }
-      logDriveSyncDebug('signed-in')
-      const connectedScope = googleAccountStorageId(driveConnection.connectedAccount)
-      const sessionScope = googleAccountStorageId(sessionAccount)
-      if (!sessionAccount || !sessionScope) {
-        throw new Error('Google sign-in did not return a verifiable account. Please sign in again.')
-      }
-      const connectedEmail = driveConnection.connectedAccount?.email.trim().toLowerCase()
-      const sessionEmail = sessionAccount.email.trim().toLowerCase()
-      const sameGoogleAccount = Boolean(
-        (driveConnection.connectedAccount?.subject && sessionAccount.subject
-          && driveConnection.connectedAccount.subject === sessionAccount.subject)
-        || (connectedEmail && connectedEmail === sessionEmail)
-      )
-      if (connectedScope && sessionScope && connectedScope !== sessionScope && !sameGoogleAccount) {
-        throw new Error('This notebook belongs to a different Google account. Sign out before connecting another account.')
-      }
-      const storageAccount: GoogleAccountProfile = {
-        ...sessionAccount,
-        storageScope: connectedScope || sessionScope,
-      }
-      let preparedCore: Awaited<ReturnType<typeof prepareJournalCoreSnapshot>>
-      if (connectedScope) {
-        preparedCore = await prepareJournalCoreSnapshot()
-      } else {
-        const fallback = readAccountJournalFallback(storageAccount, createDeviceProfile())
-        const hydrated = await hydrateOrMigrateJournalSnapshot(fallback, {
-          device: fallback.device ?? deviceProfile,
-          accountScope: sessionScope,
-        })
-        preparedCore = await prepareJournalCoreSnapshotForAccount(storageAccount, hydrated.snapshot)
-      }
-      const { repositories, blobStore, snapshot } = preparedCore
-      logDriveSyncDebug('snapshot-prepared', {
-        entries: Object.keys(snapshot.entries).length,
-        attachments: snapshot.attachments.length,
-        fileBoxItems: snapshot.fileBoxItems.length,
-        transfers: snapshot.transfers.length,
-      })
-      const store = await createIndexedDbJournalStore(deviceProfile, repositories)
-      await store.saveSnapshot(snapshot)
-      logDriveSyncDebug('snapshot-saved')
-      const syncResult = await syncOnce({ provider, store, device: deviceProfile, blobStore, downloadRemoteBlobs: false })
-      logDriveSyncDebug('sync-once-complete', syncResult)
-      const workspace = await provider.ensureWorkspace()
-      logDriveSyncDebug('workspace-ready', { folderId: workspace.id })
-      const syncedSnapshot = await store.getSnapshot()
-      const lastSyncAt = new Date().toISOString()
-      const attachmentById = new Map(syncedSnapshot.attachments.map((attachment) => [attachment.id, attachment]))
-      const syncedFileBoxItems = syncedSnapshot.fileBoxItems.map((item) => {
-        const attachment = item.attachmentId ? attachmentById.get(item.attachmentId) : undefined
-        if (!attachment?.driveFileId) return item
-        const nextStatus = item.status === 'queued' || item.status === 'uploading' ? 'available' as const : item.status
-        if (item.driveFileId === attachment.driveFileId && item.status === nextStatus) return item
-        return {
-          ...item,
-          driveFileId: attachment.driveFileId,
-          status: nextStatus,
-          updatedAt: lastSyncAt,
-        }
-      })
-      const syncedTransfers = syncedSnapshot.transfers.map((transfer) => {
-        const attachment = transfer.attachmentId ? attachmentById.get(transfer.attachmentId) : undefined
-        if (!attachment?.driveFileId) return transfer
-        const nextStatus = transfer.status === 'queued' || transfer.status === 'uploading' ? 'available' as const : transfer.status
-        if (transfer.driveFileId === attachment.driveFileId && transfer.status === nextStatus) return transfer
-        return {
-          ...transfer,
-          driveFileId: attachment.driveFileId,
-          status: nextStatus,
-          updatedAt: lastSyncAt,
-        }
-      })
-
-      setEntryDrafts(syncedSnapshot.entries)
-      setAttachmentsStore(syncedSnapshot.attachments)
-      setFileBoxItems(syncedFileBoxItems)
-      setTransferRecords(syncedTransfers)
-      setSyncConflicts(syncedSnapshot.conflicts)
-      setTombstones(syncedSnapshot.tombstones)
-      if (!connectedScope) {
-        setProjects(readAccountScopedJson<Project[]>('labnote.projects', [], storageAccount))
-        setExperiments(readAccountScopedJson<Experiment[]>('labnote.experiments', [], storageAccount))
-        setProtocols(readAccountScopedJson<Protocol[]>('labnote.protocols', [], storageAccount))
-        setProjectTagOptions(readAccountScopedJson<string[]>('labnote.projectTags', DEFAULT_PROJECT_TAGS, storageAccount))
-        setExperimentTagOptions(readAccountScopedJson<string[]>('labnote.experimentTags', DEFAULT_EXPERIMENT_TAGS, storageAccount))
-      }
-      setDriveSyncSummary({ ...syncResult, syncedAt: lastSyncAt })
-      setJournalCoreQueueCount(0)
-      setJournalCoreStatus('ready')
-      setJournalCoreError('')
-      setDriveConnection((prev) => ({
-        ...prev,
-        storageMode: 'google-drive',
-        folderId: workspace.id,
-        connectedAccount: storageAccount,
-        status: 'ready',
-        connectedAt: prev.connectedAt ?? lastSyncAt,
-        lastSyncAt,
-        lastError: undefined,
-      }))
-      logDriveSyncDebug('sync-state-updated', { folderId: workspace.id })
-    } catch (err) {
-      logDriveSyncDebug('sync-error', err instanceof Error ? err.message : String(err))
-      setDriveConnection((prev) => ({
-        ...prev,
-        status: 'error',
-        lastError: err instanceof Error ? err.message : String(err),
-      }))
-    }
-  }, [
-    deviceProfile,
-    devDrivePreview,
-    driveConnection,
-    localWorkspaceMode,
-    prepareJournalCoreSnapshot,
-    prepareJournalCoreSnapshotForAccount,
-  ])
-
-  const disconnectGoogleDrive = useCallback(async () => {
-    const disconnectingAccount = driveConnection.connectedAccount
-    const disconnectingScope = googleAccountStorageId(disconnectingAccount)
-    if (disconnectingScope) {
-      try {
-        await persistJournalSnapshot(
-          {
-            entries: entryDrafts,
-            attachments: attachmentsStore,
-            fileBoxItems,
-            transfers: transferRecords,
-            conflicts: syncConflicts,
-            tombstones,
-            device: deviceProfile,
-          },
-          {
-            accountScope: disconnectingScope,
-            device: deviceProfile,
-            lastSyncedAt: driveConnection.lastSyncAt,
-          }
-        )
-      } catch (err) {
-        console.warn('Unable to finish saving the current notebook before sign out', err)
-      }
-    }
-    try {
-      if (window.electronAPI?.disconnectGoogleDrive) {
-        const driveOAuthClient = resolveDriveClientId(driveConnection)
-        await window.electronAPI.disconnectGoogleDrive({ clientId: driveOAuthClient.clientId })
-      }
-    } catch (err) {
-      console.warn('Unable to revoke desktop Google Drive credentials', err)
-    }
-    Object.values(attachmentUrls).forEach((url) => {
-      if (url.startsWith('blob:')) URL.revokeObjectURL(url)
-    })
-    setEntryDrafts({})
-    setAttachmentsStore([])
-    setFileBoxItems([])
-    setTransferRecords([])
-    setSyncConflicts([])
-    setTombstones([])
-    setProjects([])
-    setExperiments([])
-    setProtocols([])
-    setProjectTagOptions(DEFAULT_PROJECT_TAGS)
-    setExperimentTagOptions(DEFAULT_EXPERIMENT_TAGS)
-    setSelectedEntryId('')
-    setSelectedProtocolId('')
-    setOpenEntryIds([])
-    setAttachmentUrls({})
-    setChangeQueue([])
-    setJournalCoreStatus('loading')
-    setJournalCoreQueueCount(0)
-    setJournalCoreError('')
-    journalCoreHydratedRef.current = false
-    setDriveSyncSummary(null)
-    setDriveConnection((prev) => ({
-      ...prev,
-      storageMode: 'local-only',
-      folderId: undefined,
-      connectedAccount: undefined,
-      connectedAt: undefined,
-      lastSyncAt: undefined,
-      status: 'disconnected',
-      lastError: undefined,
-    }))
-  }, [
-    attachmentUrls,
-    attachmentsStore,
-    deviceProfile,
-    driveConnection,
-    entryDrafts,
-    fileBoxItems,
-    syncConflicts,
-    tombstones,
-    transferRecords,
-  ])
-
-  useEffect(() => {
-    if (devDrivePreview) return
-    const hasReadyDriveWorkspace = Boolean(driveConnection.folderId && driveConnection.connectedAccount)
-    if (!hasReadyDriveWorkspace) return
-    if (!browserOnline || journalCoreStatus === 'loading' || driveConnection.status === 'syncing') return
-    if (!resolveDriveClientId(driveConnection).clientId) return
-
-    const runAutoSync = () => {
-      if (autoDriveSyncInFlightRef.current) return
-      autoDriveSyncInFlightRef.current = true
-      void runGoogleDriveSync({ silent: true }).finally(() => {
-        autoDriveSyncInFlightRef.current = false
-      })
-    }
-
-    const startupTimer = autoDriveSyncStartupAttemptedRef.current
-      ? undefined
-      : window.setTimeout(() => {
-          autoDriveSyncStartupAttemptedRef.current = true
-          runAutoSync()
-        }, 1200)
-    if (!autoDriveSyncStartupAttemptedRef.current) autoDriveSyncStartupAttemptedRef.current = true
-    const interval = window.setInterval(runAutoSync, 5 * 60 * 1000)
-
-    return () => {
-      if (startupTimer) window.clearTimeout(startupTimer)
-      window.clearInterval(interval)
-    }
-  }, [
-    browserOnline,
-    driveConnection,
-    devDrivePreview,
-    journalCoreStatus,
-    runGoogleDriveSync,
-  ])
-
-  const downloadAttachmentFromDrive = useCallback(
-    async (attachmentId: string) => {
-      if (localWorkspaceMode) return null
-      const attachment = attachmentsStore.find((candidate) => candidate.id === attachmentId)
-      if (!attachment) return null
-
-      const driveOAuthClient = resolveDriveClientId(driveConnection)
-      if (!driveOAuthClient.clientId) {
-        setDriveConnection((prev) => ({
-          ...prev,
-          status: 'needs-auth',
-          lastError: 'Google Drive sign-in is not configured for this build.',
-        }))
-        return null
-      }
-
-      const startedAt = new Date().toISOString()
-      setAttachmentsStore((prev) =>
-        prev.map((candidate) =>
-          candidate.id === attachmentId ? { ...candidate, syncStatus: 'syncing', updatedAt: startedAt } : candidate
-        )
-      )
-
-      try {
-        const hasExistingDriveSession = Boolean(driveConnection.folderId || driveConnection.connectedAt || driveConnection.lastSyncAt)
-        const preferredAuthPrompt = driveOAuthClient.preferredKind === 'web' && hasExistingDriveSession ? '' : 'consent'
-        const makeProvider = (authPrompt = preferredAuthPrompt) => new GoogleDriveSyncProvider({
-          clientId: driveOAuthClient.clientId,
-          clientSecret: driveOAuthClient.preferredKind === 'desktop' ? driveConnection.desktopClientSecret?.trim() : undefined,
-          folderName: driveConnection.folderName || DRIVE_ROOT_FOLDER,
-          folderId: driveConnection.folderId,
-          authPrompt,
-        })
-        let provider = makeProvider()
-        try {
-          await provider.signIn()
-        } catch (err) {
-          if (preferredAuthPrompt === '' && isInteractiveGoogleAuthError(err)) {
-            provider = makeProvider('consent')
-            await provider.signIn()
-          } else {
-            throw err
-          }
-        }
-        const workspace = await provider.ensureWorkspace()
-        const repositories = await createJournalRepositories(journalRepositoryOptions)
-        const blobStore = new IndexedDbBlobStore(repositories)
-        const result = await downloadAttachmentBlob({
-          attachment,
-          entries: entryDrafts,
-          provider,
-          blobStore,
-        })
-
-        if (!result.attachment.cacheKey) {
-          throw new Error('Drive metadata exists, but the attachment blob was not found in the Drive folder.')
-        }
-
-        const updatedAt = new Date().toISOString()
-        const nextAttachment = { ...result.attachment, syncStatus: 'synced' as const, updatedAt }
-        setAttachmentsStore((prev) =>
-          prev.map((candidate) => (candidate.id === attachmentId ? nextAttachment : candidate))
-        )
-        setFileBoxItems((prev) =>
-          prev.map((item) =>
-            item.attachmentId === attachmentId
-              ? { ...item, driveFileId: nextAttachment.driveFileId ?? item.driveFileId, status: item.status === 'failed' ? 'available' : item.status, updatedAt }
-              : item
-          )
-        )
-        setTransferRecords((prev) =>
-          prev.map((transfer) =>
-            transfer.attachmentId === attachmentId
-              ? { ...transfer, driveFileId: nextAttachment.driveFileId ?? transfer.driveFileId, status: transfer.status === 'failed' ? 'available' : transfer.status, updatedAt }
-              : transfer
-          )
-        )
-        setDriveConnection((prev) => ({
-          ...prev,
-          folderId: workspace.id,
-          status: 'ready',
-          lastError: undefined,
-        }))
-        return nextAttachment
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err)
-        setAttachmentsStore((prev) =>
-          prev.map((candidate) =>
-            candidate.id === attachmentId ? { ...candidate, syncStatus: 'failed', updatedAt: new Date().toISOString() } : candidate
-          )
-        )
-        setDriveConnection((prev) => ({ ...prev, status: 'error', lastError: message }))
-        return null
-      }
-    },
-    [attachmentsStore, driveConnection, entryDrafts, journalRepositoryOptions, localWorkspaceMode]
-  )
+  const runLocalSave = useCallback(async () => {
+    await persistJournalSnapshot(
+      {
+        entries: entryDrafts,
+        attachments: attachmentsStore,
+        fileBoxItems,
+        transfers: transferRecords,
+        conflicts: syncConflicts,
+        tombstones,
+        device: deviceProfile,
+      },
+      { accountScope: LOCAL_WORKSPACE_SCOPE, device: deviceProfile },
+    )
+  }, [attachmentsStore, deviceProfile, entryDrafts, fileBoxItems, syncConflicts, tombstones, transferRecords])
 
   const openAttachment = useCallback(
     async (attachmentId: string) => {
-      const existing = attachmentsStore.find((candidate) => candidate.id === attachmentId)
-      if (localWorkspaceMode && existing?.offlineUnavailable) return
-      const attachment = existing && (await readAttachmentBlob(existing, attachmentUrls, journalAccountScope || undefined))
-        ? existing
-        : localWorkspaceMode ? null : await downloadAttachmentFromDrive(attachmentId)
+      const attachment = attachmentsStore.find((candidate) => candidate.id === attachmentId)
       if (!attachment) return
-
       const blob = await readAttachmentBlob(attachment, attachmentUrls, journalAccountScope || undefined)
-      if (!blob) return
+      if (!blob) {
+        window.alert('This file is missing from the notebook. Add the original file again or restore a local backup.')
+        return
+      }
       const url = URL.createObjectURL(blob)
       if (attachment.type === 'image' || (attachment.contentType || '').startsWith('image')) {
         window.open(url, '_blank', 'noopener,noreferrer')
@@ -4449,56 +3848,7 @@ function App() {
       downloadBlob(attachment.filename, blob)
       window.setTimeout(() => URL.revokeObjectURL(url), 500)
     },
-    [attachmentUrls, attachmentsStore, downloadAttachmentFromDrive, journalAccountScope, localWorkspaceMode]
-  )
-
-  const removeLocalAttachmentCopy = useCallback(
-    async (attachmentId: string) => {
-      const attachment = attachmentsStore.find((candidate) => candidate.id === attachmentId)
-      if (!attachment) return
-      try {
-        if (attachment.cacheKey) {
-          const repositories = await createJournalRepositories(journalRepositoryOptions)
-          const blobStore = new IndexedDbBlobStore(repositories)
-          await blobStore.delete(attachment.cacheKey)
-        }
-        if (attachment.cachedPath?.startsWith('idb://')) {
-          const deleteCopy = localWorkspaceMode ? deleteCachedFileFromScope : deleteCachedFile
-          await deleteCopy(attachment.cachedPath.replace('idb://', ''), journalAccountScope || undefined)
-        }
-        if (!localWorkspaceMode && attachment.cachedPath?.startsWith('fs://')) {
-          const handle = await restoreCacheHandle()
-          if (handle?.removeEntry) {
-            await handle.removeEntry(attachment.cachedPath.replace('fs://', ''))
-          }
-        }
-      } catch (err) {
-        console.warn('Unable to remove local attachment copy', err)
-      }
-
-      setAttachmentsStore((prev) =>
-        prev.map((candidate) =>
-          candidate.id === attachmentId
-            ? {
-                ...candidate,
-                cacheKey: undefined,
-                cachedPath: undefined,
-                thumbnail: undefined,
-                syncStatus: candidate.driveFileId ? 'remote-available' : 'local',
-                updatedAt: new Date().toISOString(),
-              }
-            : candidate
-        )
-      )
-      setAttachmentUrls((prev) => {
-        const next = { ...prev }
-        const url = next[attachmentId]
-        delete next[attachmentId]
-        if (url) URL.revokeObjectURL(url)
-        return next
-      })
-    },
-    [attachmentsStore, journalAccountScope, journalRepositoryOptions, localWorkspaceMode]
+    [attachmentUrls, attachmentsStore, journalAccountScope]
   )
 
   const previewCachedNotebooks = useCallback(async () => {
@@ -4559,7 +3909,7 @@ function App() {
         cachedPath: undefined,
         cacheKey,
         thumbnail: undefined,
-        driveFileId: undefined,
+        localFileId: undefined,
         offlineUnavailable: !cacheKey,
         syncStatus: 'local' as const,
       }
@@ -4673,46 +4023,6 @@ function App() {
       setBackupStatus({ ok: false, message: err instanceof Error ? err.message : String(err) })
     }
   }, [deviceProfile, journalRepositoryOptions, localWorkspaceMode, todaySeed])
-
-  const resolveSyncConflict = useCallback(async (conflictId: string, action: ConflictResolutionAction) => {
-    try {
-      const { repositories, snapshot } = await prepareJournalCoreSnapshot()
-      const store = await createIndexedDbJournalStore(deviceProfile, repositories)
-      await store.saveSnapshot(snapshot)
-      const result = await resolveStoredSyncConflict({
-        store,
-        device: deviceProfile,
-        conflictId,
-        resolution: action,
-      })
-      const normalizedEntries = Object.fromEntries(
-        Object.entries(result.snapshot.entries).map(([id, entry]) => [id, normalizeEntryForLoad(entry)])
-      )
-
-      setEntryDrafts(normalizedEntries)
-      setAttachmentsStore(result.snapshot.attachments)
-      setFileBoxItems(result.snapshot.fileBoxItems)
-      setTransferRecords(result.snapshot.transfers)
-      setSyncConflicts(result.snapshot.conflicts)
-      setTombstones(result.snapshot.tombstones)
-      setJournalCoreQueueCount((prev) => prev + 1)
-      setJournalCoreStatus('ready')
-      setJournalCoreError('')
-
-      const preferredEntryId = result.copiedEntityId && normalizedEntries[result.copiedEntityId]
-        ? result.copiedEntityId
-        : result.conflict.entityKind === 'entry' && normalizedEntries[result.conflict.entityId]
-          ? result.conflict.entityId
-          : undefined
-      if (preferredEntryId) {
-        setSelectedEntryId(preferredEntryId)
-        setOpenEntryIds((prev) => [preferredEntryId, ...prev.filter((id) => id !== preferredEntryId)].slice(0, 5))
-      }
-    } catch (err) {
-      setJournalCoreStatus('error')
-      setJournalCoreError(err instanceof Error ? err.message : String(err))
-    }
-  }, [deviceProfile, prepareJournalCoreSnapshot])
 
   const addFileDestination = useCallback((entryId: string, val: { path: string; label?: string }): Attachment => {
     const rawPath = val.path.trim()
@@ -5384,20 +4694,19 @@ function App() {
     return () => root.removeEventListener('wheel', handleSuiteShellWheel, true)
   }, [handleSuiteShellWheel, isSuiteShell])
 
-  if (!localWorkspaceMode && !isDriveWorkspaceReady(driveConnection)) {
-    return (
-      <AuthGate
-        driveConnection={driveConnection}
-        onConnect={runGoogleDriveSync}
-        onDisconnect={disconnectGoogleDrive}
-        syncing={driveConnection.status === 'syncing'}
-      />
-    )
-  }
-
   return (
     <div ref={appBgRef} className={`app-bg lab-notebook-app ${isSuiteShell ? 'suite-shell' : ''}`}>
+      {attachmentError && <div role="alert" style={{ position: 'fixed', bottom: 16, right: 16, zIndex: 10000, background: '#fff4ed', color: '#762e12', padding: 14, border: '1px solid #d88a61', borderRadius: 8, maxWidth: 420 }}>
+        {attachmentError} <button type="button" onClick={() => setAttachmentError('')}>Dismiss</button>
+      </div>}
       <div className={`app-shell ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
+        {wideNotebook ? <EntryNavigator entries={entryList} projects={projects} selectedId={selectedEntryId}
+          onSelect={id=>void afterSave(()=>handleSelectEntry(id))}
+          onNew={day=>void afterSave(()=>{handleClearFilters();openDailyEntry(day ? dateFromBucket(day) : new Date(),{create:true,autoEdit:true,focusDate:false})})}
+          mode={activePane} protocols={protocols} selectedProtocolId={selectedProtocolId}
+          onSelectProtocol={handleSelectProtocol} onNewProtocol={()=>setNewProtocolOpen(true)}
+          onSettings={()=>void afterSave(()=>setSettingsOpen(true))}
+          onNavigate={page=>void afterSave(()=>setActivePane(page==='files'?'file-hub':page==='storage'?'sync':page))}/> :
         <Sidebar
           labs={sampleData.labs}
           projects={projects}
@@ -5417,8 +4726,6 @@ function App() {
           deviceName={deviceProfile.name}
           localWorkspace={localWorkspaceMode}
           fileBoxCount={fileBoxItems.filter((item) => item.status !== 'attached' && item.status !== 'rejected').length}
-          driveStatus={driveConnection.status}
-          driveAccount={driveConnection.connectedAccount}
           selectedProjectTags={selectedProjectTags}
           selectedExperimentTags={selectedExperimentTags}
           projectTagOptions={projectTagOptions}
@@ -5459,7 +4766,7 @@ function App() {
           onCalendarMonthChange={setCalendarMonth}
           mobileOpen={mobileSidebarOpen}
           onCloseMobile={() => setMobileSidebarOpen(false)}
-        />
+        />}
         {activePane === 'protocols' ? (
           <ProtocolPane
             key={protocol?.id ?? 'protocol-empty'}
@@ -5496,16 +4803,14 @@ function App() {
             }}
             onAttachItem={attachFileBoxItem}
             onRejectItem={rejectFileBoxItem}
-            onRetrySync={() => void runGoogleDriveSync()}
-            onDownloadAttachment={(attachmentId) => void downloadAttachmentFromDrive(attachmentId)}
+            onRetrySync={() => void runLocalSave()}
             onOpenAttachment={(attachmentId) => void openAttachment(attachmentId)}
-            onRemoveLocalAttachmentCopy={(attachmentId) => void removeLocalAttachmentCopy(attachmentId)}
           />
         ) : activePane === 'devices' ? (
           <DevicesPane
             device={deviceProfile}
             onRenameDevice={(name) => setDeviceProfile((prev) => ({ ...prev, name, lastSeenAt: new Date().toISOString() }))}
-            driveConnection={driveConnection}
+            localConnection={localConnection}
             transferRecords={transferRecords}
           />
         ) : activePane === 'transfers' ? (
@@ -5518,18 +4823,9 @@ function App() {
             }}
           />
         ) : activePane === 'settings' ? (
-          <MobileSettingsPane
-            localWorkspace={localWorkspaceMode}
-            appInfo={appInfo}
-            driveConnection={driveConnection}
-            onDisconnectDrive={disconnectGoogleDrive}
-            onOpenAdvancedSettings={() => setSettingsOpen(true)}
-            onRunDriveSync={runGoogleDriveSync}
-            syncing={driveConnection.status === 'syncing'}
-          />
+          <MobileSettingsPane appInfo={appInfo} onOpenAdvancedSettings={() => setSettingsOpen(true)} />
         ) : activePane === 'sync' ? (
-          <SyncPane
-            localWorkspace={localWorkspaceMode}
+          <LocalStoragePane
             cachedNotebookSources={cachedNotebookSources}
             cachedSourcesLoaded={cachedSourcesLoaded}
             selectedCachedSourceId={selectedCachedSourceId}
@@ -5537,21 +4833,8 @@ function App() {
             onPreviewCachedNotebooks={previewCachedNotebooks}
             onSelectCachedSource={setSelectedCachedSourceId}
             onCopyCachedNotebook={(sourceId) => void copyCachedNotebook(sourceId)}
-            driveConnection={driveConnection}
-            onDriveConnectionChange={setDriveConnection}
-            onRunDriveSync={runGoogleDriveSync}
-            onDisconnectDrive={disconnectGoogleDrive}
-            syncing={driveConnection.status === 'syncing'}
-            manifest={createManifest({
-              device: deviceProfile,
-              entries: entryDrafts,
-              attachments: attachmentsStore,
-              fileBoxItems,
-              transfers: transferRecords,
-              folderName: driveConnection.folderName || DRIVE_ROOT_FOLDER,
-            })}
-            conflicts={syncConflicts}
-            syncSummary={driveSyncSummary}
+            entryCount={entryList.length}
+            attachmentCount={attachmentsStore.length}
             journalCoreStatus={journalCoreStatus}
             journalCoreSource={journalCoreSource}
             journalCoreQueueCount={journalCoreQueueCount}
@@ -5559,19 +4842,18 @@ function App() {
             backupStatus={backupStatus}
             onExportBackup={exportLocalBackup}
             onImportBackup={importLocalBackup}
-            onResolveConflict={resolveSyncConflict}
           />
         ) : (
-          <EditorPane
+          <EditorPane key={selectedEntryId}
             entry={entry}
             project={project}
             experiment={experiment}
             localWorkspace={localWorkspaceMode}
-            driveConnected={isDriveWorkspaceReady(driveConnection)}
+            localConnected={isLocalWorkspaceReady(localConnection)}
             openEntries={openEntries}
             allEntries={entryList}
             selectedEntryId={selectedEntryId}
-            onSelectEntry={handleSelectEntry}
+            onSelectEntry={id=>void afterSave(()=>handleSelectEntry(id))}
             onCloseEntryTab={handleCloseEntryTab}
             projectTagOptions={projectTagOptions}
             experimentTagOptions={experimentTagOptions}
@@ -5580,7 +4862,12 @@ function App() {
             masterSyncPath={masterSyncPath}
             attachments={attachments}
             attachmentUrls={attachmentUrls}
-            onUpdateEntry={(entryId, content) =>
+            onUpdateEntry={(entryId, content) => {
+              const current = notebookSnapshot.current.entries[entryId]
+              if (current) notebookSnapshot.current = {
+                ...notebookSnapshot.current,
+                entries: { ...notebookSnapshot.current.entries, [entryId]: { ...current, content, lastEditedDatetime: new Date().toISOString() } },
+              }
               setEntryDrafts((prev) => {
                 const current = prev[entryId]
                 if (!current) return prev
@@ -5593,7 +4880,7 @@ function App() {
                   },
                 }
               })
-            }
+            }}
             onUpdateEntryMeta={(entryId, updates) =>
               setEntryDrafts((prev) => {
                 const current = prev[entryId]
@@ -5614,11 +4901,9 @@ function App() {
             onQueueFileBoxFiles={queueFileBoxFiles}
             onAttachFileBoxItem={attachFileBoxItem}
             onRejectFileBoxItem={rejectFileBoxItem}
-            onRunDriveSync={() => void runGoogleDriveSync()}
+            onRunLocalSync={() => void runLocalSave()}
             onAddFileDestination={addFileDestination}
-            onDownloadAttachment={(attachmentId) => void downloadAttachmentFromDrive(attachmentId)}
             onOpenAttachment={(attachmentId) => void openAttachment(attachmentId)}
-            onRemoveLocalAttachmentCopy={(attachmentId) => void removeLocalAttachmentCopy(attachmentId)}
             onDeleteEntry={handleDeleteEntry}
             onEnqueueChange={(entryId, blockIds, ts) =>
               setChangeQueue((prev) => [
@@ -5635,8 +4920,8 @@ function App() {
             }
             onAutoSaveEntry={autoSaveEntryBundle}
             changeQueue={changeQueue.filter((c) => c.entryId === selectedEntryId)}
-            syncing={syncing}
-            onSyncNow={(includeFailed) => syncNow({ entryId: selectedEntryId, includeFailed })}
+            saving={saving}
+            onSaveNow={(includeFailed) => saveNow({ entryId: selectedEntryId, includeFailed })}
             autoEditEntryId={autoEditEntryId}
             onConsumeAutoEdit={() => setAutoEditEntryId(null)}
             onExportExperiment={exportExperiment}
@@ -5719,35 +5004,6 @@ function App() {
           appName={APP_NAME}
         />
       )}
-      {migrationNoticeOpen && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Google Drive notebook linked">
-          <div className="modal settings-modal account-migration-dialog" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="modal-head">
-              <div>
-                <div className="eyebrow">Account</div>
-                <div className="title-sm">Google Drive is connected</div>
-                <p className="muted">
-                  Existing local notes were staged for this Google account and will sync into the connected Drive folder.
-                </p>
-              </div>
-              <button className="ghost subtle" type="button" onClick={() => setMigrationNoticeOpen(false)}>
-                Close
-              </button>
-            </div>
-            <div className="settings-row">
-              <div>
-                <div className="title-sm">{accountDisplayName(driveConnection.connectedAccount)}</div>
-                <p className="muted">
-                  This device now keeps a separate offline copy for this Google account. Other accounts open their own notebooks.
-                </p>
-              </div>
-              <button className="accent" type="button" onClick={() => setMigrationNoticeOpen(false)}>
-                Continue
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   )
 }
@@ -5780,8 +5036,6 @@ interface SidebarProps {
   deviceName: string
   localWorkspace: boolean
   fileBoxCount: number
-  driveStatus: DriveConnectionState['status']
-  driveAccount?: GoogleAccountProfile
   selectedProjectTags: string[]
   selectedExperimentTags: string[]
   projectTagOptions: string[]
@@ -5832,8 +5086,6 @@ function Sidebar({
   deviceName,
   localWorkspace,
   fileBoxCount,
-  driveStatus,
-  driveAccount,
   selectedProjectTags,
   selectedExperimentTags,
   projectTagOptions,
@@ -5883,8 +5135,7 @@ function Sidebar({
   const entryDateSet = useMemo(() => new Set(allEntries.map((entry) => entry.dateBucket)), [allEntries])
   const selectedDateHasEntry = selectedDate ? entryDateSet.has(selectedDate) : false
   const selectedDateLabel = selectedDate ? dateOnly.format(dateFromBucket(selectedDate)) : ''
-  const driveReady = driveStatus === 'ready'
-  const driveLabel = localWorkspace ? 'Local' : driveReady ? 'Connected' : driveStatus === 'syncing' ? 'Syncing' : 'Needs sign-in'
+  const localLabel = 'Local'
   const entrySearchLabel = entrySearchQuery.trim()
     ? `Matching "${entrySearchQuery.trim()}"`
     : `Showing ${entries.length} item${entries.length === 1 ? '' : 's'}`
@@ -6011,7 +5262,7 @@ function Sidebar({
             <span className="icon"><UiIcon name={collapsed ? 'chevronRight' : 'chevronLeft'} /></span>
             <span className="icon-label">{collapsed ? 'Show sidebar' : 'Hide sidebar'}</span>
           </button>
-          <div className={`status-chip ${localWorkspace || driveReady ? 'success' : driveStatus === 'syncing' ? 'warning' : 'danger'}`}>{driveLabel}</div>
+          <div className="status-chip success">{localLabel}</div>
           <button className="pill soft icon-button mobile-close-sidebar" onClick={onCloseMobile} type="button">
             <span className="icon"><UiIcon name="x" /></span>
             <span className="icon-label">Close</span>
@@ -6039,7 +5290,7 @@ function Sidebar({
             <div className="eyebrow">Notebook</div>
             <h2 className="title-sm lab-title">{activeLab?.name ?? 'Research journal'}</h2>
             <div className="muted tiny">
-              {localWorkspace ? 'Saved in this browser' : driveAccount?.email ? `Signed in as ${driveAccount.email}` : 'Google Drive notebook'}
+              Saved in the selected folder
             </div>
             <div className="lab-card-meta">
               <div className="pill ghost-pill">{entries.length} entries</div>
@@ -6098,8 +5349,8 @@ function Sidebar({
               className={`pill soft ${mode === 'sync' ? 'active-pill' : ''}`}
               type="button"
               role="tab"
-              aria-label={localWorkspace ? 'Storage' : 'Sync'}
-              title={localWorkspace ? 'Storage' : 'Sync'}
+              aria-label={'Storage'}
+              title={'Storage'}
               aria-selected={mode === 'sync'}
               onClick={() => {
                 onModeChange('sync')
@@ -6107,7 +5358,7 @@ function Sidebar({
               }}
             >
               <UiIcon name={localWorkspace ? 'device' : 'refresh'} />
-              <span>{localWorkspace ? 'Storage' : 'Sync'}</span>
+              <span>{'Storage'}</span>
             </button>
           </div>
 
@@ -6137,8 +5388,8 @@ function Sidebar({
                   <strong>{fileBoxCount} open</strong>
                 </div>
                 <div>
-                  <span className="muted tiny">Drive</span>
-                  <strong>{driveLabel}</strong>
+                  <span className="muted tiny">Local</span>
+                  <strong>{localLabel}</strong>
                 </div>
               </div>
               <section className="sidebar-section connected-nav-list" aria-label="Notebook tools">
@@ -6160,12 +5411,12 @@ function Sidebar({
                   type="button"
                   onClick={() => { onModeChange('sync'); onCloseMobile() }}
                 >
-                  <span className="connected-nav-icon"><UiIcon name="drive" /></span>
+                  <span className="connected-nav-icon"><UiIcon name="local" /></span>
                   <div>
-                    <div className="title-sm">Sync</div>
-                    <p className="muted tiny">Google Drive.</p>
+                    <div className="title-sm">Storage</div>
+                    <p className="muted tiny">Saved locally.</p>
                   </div>
-                  <span className="entry-signal success">{driveReady ? 'Connected' : 'Review'}</span>
+                  <span className="entry-signal success">Saved</span>
                 </button>
               </section>
             </>
@@ -6457,10 +5708,10 @@ function Sidebar({
                       ? pill.label === 'Entry' ? (e.isDaily ? 'Daily note' : 'Untitled entry') : pill.label
                       : title
                     const syncLabel = signals?.failed
-                      ? 'Sync failed'
+                      ? 'Save failed'
                       : signals?.pending
-                        ? 'Sync pending'
-                        : 'Synced'
+                        ? 'Saving'
+                        : 'Saved'
                     const signalSummary = signals?.attachments
                       ? `${signals.attachments} file${signals.attachments === 1 ? '' : 's'}`
                       : ''
@@ -6568,7 +5819,7 @@ function MobilePwaNav({
       </button>
       <button className={activePane === 'sync' ? 'active' : ''} type="button" onClick={onSync} data-testid="mobile-nav-sync">
         <UiIcon name="refresh" />
-        <span>Sync</span>
+        <span>Storage</span>
       </button>
     </nav>
   )
@@ -6719,94 +5970,19 @@ function MobileCaptureAction({
 }
 
 function MobileSettingsPane({
-  localWorkspace,
   appInfo,
-  driveConnection,
-  onDisconnectDrive,
   onOpenAdvancedSettings,
-  onRunDriveSync,
-  syncing,
 }: {
-  localWorkspace: boolean
   appInfo: { name: string; version: string; platform: string } | null
-  driveConnection: DriveConnectionState
-  onDisconnectDrive: () => void
   onOpenAdvancedSettings: () => void
-  onRunDriveSync: () => void | Promise<void>
-  syncing: boolean
 }) {
-  const account = driveConnection.connectedAccount
-  const accountName = accountDisplayName(account)
-  const accountEmail = accountEmailDisplay(account)
-  const lastSyncLabel = driveConnection.lastSyncAt
-    ? new Date(driveConnection.lastSyncAt).toLocaleString()
-    : 'All changes saved'
-  const versionLabel = appInfo?.version ? `v${appInfo.version}` : 'Installed app'
-  const platformLabel = appInfo?.platform ?? 'This device'
-
   return (
     <main className="panel editor mobile-settings-pane" data-testid="mobile-settings-pane">
-      <div className="connected-page-head compact">
-        <div>
-          <div className="eyebrow">Settings</div>
-          <h1>Notebook settings</h1>
-          <p>{localWorkspace ? 'Local notebook and offline writing.' : 'Account, Drive, and offline writing.'}</p>
-        </div>
-        {!localWorkspace && <button className="accent" type="button" onClick={() => void onRunDriveSync()} disabled={syncing}>
-          <UiIcon name="refresh" />
-          {syncing ? 'Syncing' : 'Sync now'}
-        </button>}
-      </div>
-
+      <div className="connected-page-head compact"><div><div className="eyebrow">Settings</div><h1>Notebook settings</h1><p>Local folders, backups and app information.</p></div></div>
       <section className="mobile-settings-list" aria-label="Notebook settings">
-        <div className="mobile-settings-card account">
-          <div className="drive-avatar">{localWorkspace ? <UiIcon name="note" /> : account?.picture ? <img src={account.picture} alt="" /> : accountName.slice(0, 1).toUpperCase()}</div>
-          <div>
-            <span>{localWorkspace ? 'Workspace' : 'Signed in'}</span>
-            <strong>{localWorkspace ? 'Local notebook' : accountName}</strong>
-            <small>{localWorkspace ? 'Saved in this browser' : accountEmail}</small>
-          </div>
-          {!localWorkspace && <button className="ghost danger-text" type="button" onClick={onDisconnectDrive}>Sign out</button>}
-        </div>
-
-        <div className="mobile-settings-card">
-          <UiIcon name={localWorkspace ? 'device' : 'drive'} />
-          <div>
-            <span>{localWorkspace ? 'Workspace identity' : 'Drive notebook'}</span>
-            <strong>{localWorkspace ? `Local notebook · ${LOCAL_WORKSPACE_SCOPE}` : driveConnection.folderName || DRIVE_ROOT_FOLDER}</strong>
-            <small>{localWorkspace ? 'Available offline' : driveConnection.status === 'ready' ? 'Connected' : driveConnection.status}</small>
-          </div>
-        </div>
-
-        <div className="mobile-settings-card">
-          <UiIcon name="save" />
-          <div>
-            <span>Offline access</span>
-            <strong>Available on this device</strong>
-            <small>Keep writing without internet.</small>
-          </div>
-        </div>
-
-        <div className="mobile-settings-card">
-          <UiIcon name="refresh" />
-          <div>
-            <span>{localWorkspace ? 'Cloud sync' : 'Last sync'}</span>
-            <strong>{localWorkspace ? 'Off' : lastSyncLabel}</strong>
-            <small>{localWorkspace ? 'This workspace makes no cloud requests.' : 'Saved to Google Drive.'}</small>
-          </div>
-        </div>
-
-        <details className="mobile-settings-card mobile-settings-disclosure">
-          <summary>
-              <UiIcon name="sliders" />
-              <div>
-                <span>Advanced</span>
-                <strong>Backup and troubleshooting</strong>
-                <small>{versionLabel} · {platformLabel}</small>
-              </div>
-          </summary>
-          <button className="ghost" type="button" onClick={onOpenAdvancedSettings}>Open Advanced</button>
-        </details>
+        <div className="mobile-settings-card account"><div className="local-avatar"><UiIcon name="note" /></div><div><span>Storage</span><strong>Local notebook</strong><small>Saved in the folder selected for this notebook</small></div></div>
+        <div className="mobile-settings-card"><UiIcon name="settings" /><div><span>Folders and backups</span><strong>Advanced settings</strong><small>Choose folders, export a backup or restore one.</small></div><button className="ghost" type="button" onClick={onOpenAdvancedSettings}>Open</button></div>
+        <div className="mobile-settings-card"><UiIcon name="device" /><div><span>Version</span><strong>{appInfo?.version ? `v${appInfo.version}` : 'Installed app'}</strong><small>{appInfo?.platform ?? 'This device'}</small></div></div>
       </section>
     </main>
   )
@@ -6817,7 +5993,7 @@ interface EditorPaneProps {
   project?: Project
   experiment?: Experiment
   localWorkspace: boolean
-  driveConnected: boolean
+  localConnected: boolean
   openEntries: Entry[]
   allEntries: Entry[]
   selectedEntryId: string
@@ -6838,17 +6014,15 @@ interface EditorPaneProps {
   onQueueFileBoxFiles: (entryId: string, files: File[]) => Promise<void>
   onAttachFileBoxItem: (itemId: string) => void
   onRejectFileBoxItem: (itemId: string) => void
-  onRunDriveSync: () => void
+  onRunLocalSync: () => void
   onAddFileDestination: (entryId: string, val: { path: string; label?: string }) => Attachment
-  onDownloadAttachment: (attachmentId: string) => void
   onOpenAttachment: (attachmentId: string) => void
-  onRemoveLocalAttachmentCopy: (attachmentId: string) => void
   onDeleteEntry: (entryId: string) => void
   onEnqueueChange: (entryId: string, blockIds: string[], timestamp: string) => void
   onAutoSaveEntry: (entryId: string, content: Block[]) => Promise<void>
   changeQueue: ChangeQueueItem[]
-  syncing: boolean
-  onSyncNow: (includeFailed: boolean) => void
+  saving: boolean
+  onSaveNow: (includeFailed: boolean) => void
   autoEditEntryId: string | null
   onConsumeAutoEdit: () => void
   onExportExperiment: (experimentId: string, format: 'markdown' | 'pdf') => Promise<void>
@@ -6889,17 +6063,15 @@ function EditorPane({
   onQueueFileBoxFiles,
   onAttachFileBoxItem,
   onRejectFileBoxItem,
-  onRunDriveSync,
+  onRunLocalSync,
   onAddFileDestination,
-  onDownloadAttachment,
   onOpenAttachment,
-  onRemoveLocalAttachmentCopy,
   onDeleteEntry,
   onEnqueueChange,
   onAutoSaveEntry,
   changeQueue,
-  syncing,
-  onSyncNow,
+  saving,
+  onSaveNow,
   autoEditEntryId,
   onConsumeAutoEdit,
   onExportExperiment,
@@ -6927,11 +6099,18 @@ function EditorPane({
   const [tabsViewOpen, setTabsViewOpen] = useState(false)
   const lastEntryIdRef = useRef<string | null>(null)
   const [editorRevision, setEditorRevision] = useState(0)
+  const [savedVersion, setSavedVersion] = useState(0)
+  const [saveError, setSaveError] = useState('')
+  const [changed, setChanged] = useState(0)
+  const saved = useRef(0)
+  const pendingWrite = useRef(Promise.resolve())
+  const markChanged = () => setChanged(n=>n+1)
   const [editorValue, setEditorValue] = useState<Descendant[]>(
-    () => blocksToSlate(getNoteBlocksForEntry(entry))
+    () => blocksToSlate(getEditorBlocksForEntry(entry))
   )
   const [workbookData, setWorkbookData] = useState<string[][]>(() => getWorkbookDataForEntry(entry))
   const [workbookStyles, setWorkbookStyles] = useState<WorkbookCellStyles>(() => getWorkbookStylesForEntry(entry))
+  const workbookDirty = useRef(false)
   const focusEditor = useCallback(() => {
     const editable = typeof document !== 'undefined'
       ? document.querySelector<HTMLElement>('[data-testid="slate-editor"]')
@@ -6960,7 +6139,8 @@ function EditorPane({
     if (isNewEntry) {
       lastEntryIdRef.current = entry.id
       setIsEditing(false)
-      setEditorValue(blocksToSlate(getNoteBlocksForEntry(entry)))
+      setEditorValue(blocksToSlate(getEditorBlocksForEntry(entry)))
+      workbookDirty.current = false
       setWorkbookData(getWorkbookDataForEntry(entry))
       setWorkbookStyles(getWorkbookStylesForEntry(entry))
       setActiveTab('note')
@@ -6968,7 +6148,8 @@ function EditorPane({
       return
     }
     if (!isEditing) {
-      setEditorValue(blocksToSlate(getNoteBlocksForEntry(entry)))
+      setEditorValue(blocksToSlate(getEditorBlocksForEntry(entry)))
+      workbookDirty.current = false
       setWorkbookData(getWorkbookDataForEntry(entry))
       setWorkbookStyles(getWorkbookStylesForEntry(entry))
     }
@@ -7013,20 +6194,15 @@ function EditorPane({
   const latestAttachments = attachments.slice(0, 3)
   const hasWorkbook = workbookHasContent(workbookData)
   const syncedLabel = 'Saved locally'
-  const syncedHint = 'Stored in this notebook folder'
+  const syncedHint = 'Stored with this notebook'
   const storedEntryTitle = entry?.title?.trim() ?? ''
   const formattedEntryDate = entry ? dateOnly.format(new Date(entry.createdDatetime)) : ''
   const titleIsGeneratedDate = storedEntryTitle === formattedEntryDate || /^\w{3} \d{1,2}, \d{4}$/.test(storedEntryTitle)
   const pageTitle = (!storedEntryTitle || titleIsGeneratedDate || storedEntryTitle === "Today's Entry")
-    ? experiment?.title ?? project?.title ?? (entry?.isDaily ? 'Daily entry' : 'Notebook entry')
+    ? experiment?.title ?? project?.title ?? 'Untitled entry'
     : storedEntryTitle
-  const saveStateLabel = syncing
-    ? 'Saving...'
-    : failedCount
-      ? `${failedCount} sync issue${failedCount === 1 ? '' : 's'}`
-      : pendingCount
-        ? 'Saving...'
-        : syncedLabel
+  const saveStateLabel = saveError ? 'Save failed' : savedVersion !== changed ? 'Saving…'
+    : !storedEntryTitle && !changed ? 'Draft' : syncedLabel
   const headerTagSummary = Array.from(
     new Set([
       ...(entry?.projectTags ?? []),
@@ -7051,7 +6227,7 @@ function EditorPane({
 
   const addBlankNoteFiles = useCallback((files: File[]) => {
     if (!entry || !files.length) return
-    void onAddAttachments(entry.id, files)
+    void onAddAttachments(entry.id, files).catch(()=>{})
   }, [entry, onAddAttachments])
 
   const handleEntryTabKeyDown = useCallback((event: React.KeyboardEvent<HTMLButtonElement>, currentTab: (typeof ENTRY_TAB_ORDER)[number]) => {
@@ -7106,30 +6282,49 @@ function EditorPane({
 
   const commitEdits = useCallback(async (exitEdit = false) => {
     if (!entry || !isEditing) return
+    if (changed === saved.current && !exitEdit) return pendingWrite.current
     const timestamp = new Date().toISOString()
-    const noteBlocks = slateToBlocks(editor.children as Descendant[]).map((block) => ({ ...block, updatedAt: timestamp, updatedBy: 'me' }))
+    const noteBlocks: Block[] = slateToBlocks(editor.children as Descendant[]).map((block) => ({ ...block, updatedAt: timestamp, updatedBy: 'me' }))
     const existingWorkbook = getWorkbookBlock(entry)
     const compactWorkbook = compactWorkbookData(workbookData)
     const compactStyles = compactWorkbookStyles(workbookStyles, compactWorkbook)
     const workbookBlock: Block | null = compactWorkbook.length
       ? { id: existingWorkbook?.id ?? newId('b-workbook-'), type: 'workbook', title: 'Workbook', data: compactWorkbook, ...(Object.keys(compactStyles).length ? { styles: compactStyles } : {}), updatedAt: timestamp, updatedBy: 'me' }
       : null
-    const updatedBlocks = workbookBlock ? [...noteBlocks, workbookBlock] : noteBlocks
+    const updatedBlocks = existingWorkbook
+      ? noteBlocks.flatMap<Block>((block) => block.id === existingWorkbook.id && workbookDirty.current
+        ? workbookBlock ? [workbookBlock] : []
+        : [block])
+      : workbookBlock ? [...noteBlocks, workbookBlock] : noteBlocks
     onUpdateEntry(entry.id, updatedBlocks)
     onEnqueueChange(entry.id, updatedBlocks.map((block) => block.id), timestamp)
-    await onAutoSaveEntry(entry.id, updatedBlocks)
-    if (exitEdit) setIsEditing(false)
-  }, [editor, entry, isEditing, onAutoSaveEntry, onEnqueueChange, onUpdateEntry, workbookData, workbookStyles])
+    const write = pendingWrite.current.catch(()=>{}).then(()=>onAutoSaveEntry(entry.id, updatedBlocks))
+    pendingWrite.current = write
+    try {
+      await write
+      saved.current = changed
+      setSavedVersion(changed)
+      setSaveError('')
+      if (exitEdit) setIsEditing(false)
+    } catch (reason) {
+      setSaveError('Unable to save. Keep this entry open and try again.')
+      throw reason
+    }
+  }, [changed, editor, entry, isEditing, onAutoSaveEntry, onEnqueueChange, onUpdateEntry, workbookData, workbookStyles])
 
   useEffect(() => {
-    window.__easyLabCommitEdits = () => commitEdits(false)
+    const commit = () => commitEdits(false)
+    commitActiveNotebookEditor = commit
+    const timer = changed !== saved.current && !saveError
+      ? window.setTimeout(()=>void commitEdits(false).catch(()=>{}), 550) : undefined
     const flush = () => { void commitEdits(false) }
     window.addEventListener('pagehide', flush)
     return () => {
-      if (window.__easyLabCommitEdits) delete window.__easyLabCommitEdits
+      window.clearTimeout(timer)
+      if (commitActiveNotebookEditor === commit) commitActiveNotebookEditor = undefined
       window.removeEventListener('pagehide', flush)
     }
-  }, [commitEdits])
+  }, [changed, commitEdits, saveError])
 
   const tutorialSteps: TutorialStep[] = useMemo(
     () => [
@@ -7179,9 +6374,9 @@ function EditorPane({
         description: 'Apply project and experiment tags directly from the main editor header.',
       },
       {
-        selector: '[data-testid="sync-status-chip"]',
+        selector: '[data-testid="save-status-chip"]',
         title: 'Sync status',
-        description: 'Tracks whether this entry is synced, pending, syncing, or failed.',
+        description: 'Tracks whether this entry is saved, waiting, saving, or failed.',
       },
       {
         selector: '[data-testid="export-pdf"]',
@@ -7200,7 +6395,10 @@ function EditorPane({
     )
   }
 
-  const handleSave = () => { void commitEdits(true) }
+  const handleSave = () => { void commitEdits(true).catch(()=>{}) }
+  const position = allEntries.findIndex(item=>item.id===entry.id)
+  const older = allEntries[position+1]
+  const newer = allEntries[position-1]
 
   const handleDrop: React.DragEventHandler = (event) => {
     event.preventDefault()
@@ -7214,10 +6412,11 @@ function EditorPane({
         return { id: blockId, type: 'file', attachmentId: att.id, label: att.filename }
       })
       insertAttachmentMetaBlocks(editor, blocks)
-    })()
+    })().catch(()=>{})
   }
 
   const handlePaste: React.ClipboardEventHandler = (event) => {
+    if (event.defaultPrevented) return
     const files = Array.from(event.clipboardData.files)
     if (files.length) {
       event.preventDefault()
@@ -7230,12 +6429,12 @@ function EditorPane({
           return { id: blockId, type: 'file', attachmentId: att.id, label: att.filename }
         })
         insertAttachmentMetaBlocks(editor, blocks)
-      })()
+      })().catch(()=>{})
     }
   }
 
   return (
-    <main className="panel editor" onDrop={handleDrop} onDragOver={(e) => e.preventDefault()} onPaste={handlePaste}>
+    <main className="panel editor local-page" onDrop={handleDrop} onDragOver={(e) => e.preventDefault()} onPaste={handlePaste}>
       <div className={`editor-header ${headerCollapsed ? 'collapsed' : ''}`} data-testid="editor-header">
         <div className="editor-header-inner">
           <div className="entry-tabs-row">
@@ -7385,13 +6584,18 @@ function EditorPane({
               <span className="icon"><UiIcon name="list" /></span>
               Menu
             </button>
+            <div className="entry-travel">
+              <button type="button" aria-label="Previous entry" disabled={!older} onClick={()=>older && onSelectEntry(older.id)}>‹</button>
+              <button type="button" aria-label="Next entry" disabled={!newer} onClick={()=>newer && onSelectEntry(newer.id)}>›</button>
+              <button type="button" className="note-project" onClick={()=>setActiveTab('details')}>{project?.title || entry.projectTags?.[0] || 'Add project'}</button>
+            </div>
             <div className="breadcrumbs">
               <span>Notebook</span>
               <span>/</span>
               <span>{entry.isDaily ? (entry.dateBucket === todayDateBucket ? 'Today' : 'Daily entry') : project?.title ?? 'Entry'}</span>
               <span className="pill soft" data-testid="entry-date-bucket">{entry.dateBucket}</span>
-              <span className={`status-chip ${syncing || hasWork ? 'warning' : 'success'}`} data-testid="sync-status-chip">
-                {syncing ? 'Syncing' : failedCount ? `${failedCount} failed` : pendingCount ? `${pendingCount} queued` : syncedLabel}
+              <span className={`status-chip ${saving || hasWork ? 'warning' : 'success'}`} data-testid="save-status-chip">
+                {saving ? 'Saving' : failedCount ? `${failedCount} failed` : pendingCount ? `${pendingCount} queued` : syncedLabel}
               </span>
             </div>
 
@@ -7438,11 +6642,11 @@ function EditorPane({
                       type="button"
                       role="menuitem"
                       data-testid="sync-action"
-                      onClick={() => { onSyncNow(failedCount > 0); setEntryMenuOpen(false) }}
-                      disabled={syncing}
+                      onClick={() => { onSaveNow(failedCount > 0); setEntryMenuOpen(false) }}
+                      disabled={saving}
                     >
                       <UiIcon name="refresh" />
-                      {failedCount > 0 ? 'Retry sync' : 'Sync now'}
+                      {failedCount > 0 ? 'Retry save' : 'Save now'}
                     </button>
                   )}
                   {experiment && (
@@ -7498,18 +6702,6 @@ function EditorPane({
               </div>
               {isEditing ? (
                 <div className="edit-actions">
-                  <button
-                    className="ghost icon-btn"
-                    onClick={() => {
-                      setIsEditing(false)
-                      setEditorValue(blocksToSlate(getNoteBlocksForEntry(entry)))
-                      setWorkbookData(getWorkbookDataForEntry(entry))
-                      setWorkbookStyles(getWorkbookStylesForEntry(entry))
-                    }}
-                  >
-                    <span className="icon"><UiIcon name="x" /></span>
-                    Cancel
-                  </button>
                   <button className="accent icon-btn done-edit-btn" onClick={handleSave} data-testid="entry-save">
                     <span className="icon"><UiIcon name="save" /></span>
                     Save
@@ -7523,17 +6715,32 @@ function EditorPane({
               ) : null}
             </div>
           </div>
+          {isEditing && activeTab === 'note' && <div className="editor-toolbar-dock">
+              <EditorInsertBar
+                editor={editor}
+                revision={editorRevision}
+                entryId={entry.id}
+                onAddAttachments={onAddAttachments}
+                onAddFileDestination={onAddFileDestination}
+                onShowTags={() => setActiveTab('details')}
+                syncRoot={normalizeSyncRoot(masterSyncPath)}
+              />
+            </div>}
           <div className="journal-page-title" data-testid="journal-page-title">
             <div>
-              <p>{entry.isDaily ? dateOnly.format(new Date(entry.createdDatetime)) : project?.title ?? 'Notebook'}</p>
-              <h1>{pageTitle}</h1>
+              <p>{formattedEntryDate}</p>
+              {isEditing ? <input className="page-title-field" aria-label="Entry title" value={entry.title}
+                placeholder="Untitled entry" onChange={event=>{ onUpdateEntryMeta(entry.id, {title:event.target.value}); markChanged() }}
+                onKeyDown={event=>{ if (event.key === 'Enter') { event.preventDefault(); scheduleEditorFocus() } }}/>
+                : <h1>{pageTitle}</h1>}
             </div>
             <div className="journal-page-status">
-              <span className={`status-chip ${syncing || hasWork ? 'warning' : 'success'}`}>
-                <UiIcon name={syncing ? 'refresh' : 'check'} />
+              <span className={`status-chip ${saving || hasWork ? 'warning' : 'success'}`}>
+                <UiIcon name={saving ? 'refresh' : 'check'} />
                 {saveStateLabel}
               </span>
-              <small>{syncing ? 'Saving now' : syncedHint}</small>
+              {saveError && <strong role="alert">{saveError}</strong>}
+              <small>{saving ? 'Saving now' : syncedHint}</small>
             </div>
           </div>
           <button
@@ -7641,10 +6848,10 @@ function EditorPane({
           {failedCount > 0 && (
             <div className="sync-recovery-banner" data-testid="sync-recovery-banner">
               <div>
-                <strong>{failedCount} sync issue{failedCount === 1 ? '' : 's'} need review</strong>
+                <strong>{failedCount} save issue{failedCount === 1 ? '' : 's'} need review</strong>
                 <span>Your edits are saved locally. Retry the folder save.</span>
               </div>
-              <button className="ghost subtle" type="button" onClick={() => onSyncNow(true)} disabled={syncing}>
+              <button className="ghost subtle" type="button" onClick={() => onSaveNow(true)} disabled={saving}>
                 <span className="icon"><UiIcon name="refresh" /></span>
                 Retry
               </button>
@@ -7720,17 +6927,6 @@ function EditorPane({
       {activeTab === 'note' && isEditing && (
         <>
           <div id="entry-panel-note" className="editor-surface" role="tabpanel" aria-labelledby="entry-tab-note">
-            <div className="editor-toolbar-dock">
-              <EditorInsertBar
-                editor={editor}
-                revision={editorRevision}
-                entryId={entry.id}
-                onAddAttachments={onAddAttachments}
-                onAddFileDestination={onAddFileDestination}
-                onShowTags={() => setActiveTab('details')}
-                syncRoot={normalizeSyncRoot(masterSyncPath)}
-              />
-            </div>
             <EditorAttachmentContext.Provider value={{ attachmentsById: attachmentMap, attachmentUrls }}>
               <TableEditContext.Provider value={{ isEditing }}>
                 <Slate
@@ -7739,6 +6935,7 @@ function EditorPane({
                   initialValue={editorValue}
                   onChange={(value) => {
                     setEditorValue(value)
+                    if (editor.operations.some(op=>op.type!=='set_selection')) markChanged()
                     setEditorRevision((rev) => rev + 1)
                   }}
                 >
@@ -7746,9 +6943,10 @@ function EditorPane({
                     renderElement={renderElement}
                     renderLeaf={renderLeaf}
                     className="slate-editor"
-                    placeholder="Type your lab note..."
+                    placeholder="Start writing…"
                     data-testid="slate-editor"
                     onPaste={(event) => {
+                      if (event.defaultPrevented || (event.target as HTMLElement).closest('.journal-sheet')) return
                       const text = event.clipboardData.getData('text/plain')
                       if (!text) return
                       const table = parseTableFromClipboard(text)
@@ -7869,7 +7067,7 @@ function EditorPane({
         </>
       )}
 
-      {activeTab === 'note' && (
+      {activeTab === 'note' && (hasWorkbook || getWorkbookBlock(entry)) && (
         <section className="notebook-inline-workbook" aria-label="Entry spreadsheet" data-testid="inline-workbook">
           <div className="inline-workbook-heading">
             <div><span className="eyebrow">Live data</span><h2>Experiment table</h2></div>
@@ -7880,8 +7078,8 @@ function EditorPane({
             styles={workbookStyles}
             isEditing={isEditing}
             onRequestEdit={() => setIsEditing(true)}
-            onChange={setWorkbookData}
-            onStylesChange={setWorkbookStyles}
+            onChange={data=>{workbookDirty.current = true;setWorkbookData(data);markChanged()}}
+            onStylesChange={styles=>{workbookDirty.current = true;setWorkbookStyles(styles);markChanged()}}
           />
         </section>
       )}
@@ -7896,8 +7094,8 @@ function EditorPane({
                   styles={workbookStyles}
                   isEditing={isEditing}
                   onRequestEdit={() => setIsEditing(true)}
-                  onChange={setWorkbookData}
-                  onStylesChange={setWorkbookStyles}
+                  onChange={data=>{workbookDirty.current = true;setWorkbookData(data);markChanged()}}
+                  onStylesChange={styles=>{workbookDirty.current = true;setWorkbookStyles(styles);markChanged()}}
                 />
                 {!isEditing && !workbookHasContent(workbookData) && (
                   <div className="file-drop-empty workbook-empty-state">
@@ -7947,7 +7145,7 @@ function EditorPane({
                 multiple
                 hidden
                 onChange={(event) => {
-                  void onQueueFileBoxFiles(entry.id, Array.from(event.target.files ?? []))
+                  void onQueueFileBoxFiles(entry.id, Array.from(event.target.files ?? [])).catch(()=>{})
                   event.currentTarget.value = ''
                 }}
               />
@@ -7989,7 +7187,7 @@ function EditorPane({
                       if (!files.length) return
                       void onAddAttachments(entry.id, files).then(() => {
                         setPackageAttachStatus(`Added ${files.length} figure ${files.length === 1 ? 'file' : 'files'} to this note.`)
-                      })
+                      }).catch(()=>setPackageAttachStatus('Could not save the selected figures. Please try again.'))
                     }}
                   />
                 </>
@@ -8007,15 +7205,9 @@ function EditorPane({
                 {attachments.map((file) => {
                   const localUrl = attachmentUrls[file.id]
                   const isRemoteOnly = attachmentIsRemoteAvailable(file, localUrl)
-                  const availabilityLabel = file.offlineUnavailable
-                    ? 'Unavailable offline'
-                    : isRemoteOnly
-                    ? 'Drive only'
-                    : file.cacheKey || file.cachedPath || localUrl
-                      ? 'Available offline'
-                      : file.driveFileId
-                        ? 'Drive only'
-                        : 'Waiting to sync'
+                  const availabilityLabel = file.offlineUnavailable || isRemoteOnly
+                    ? 'File missing'
+                    : file.cacheKey || file.cachedPath || localUrl ? 'Available offline' : 'Waiting to save'
                   return (
                   <div key={file.id} className={`attachment-row ${isRemoteOnly ? 'remote-only' : ''}`}>
                     <div className="attachment-icon"><UiIcon name="paperclip" /></div>
@@ -8039,19 +7231,11 @@ function EditorPane({
                       {file.offlineUnavailable ? (
                         <button className="pill soft" type="button" disabled aria-label={`Unavailable offline: ${file.filename}`}>Unavailable</button>
                       ) : isRemoteOnly ? (
-                        <button className="pill soft" type="button" onClick={() => onDownloadAttachment(file.id)}>
-                          Download
-                        </button>
+                        <span className="muted">Add the original file again or restore a backup.</span>
                       ) : (
                         <button className="pill soft" type="button" onClick={() => onOpenAttachment(file.id)}>
                           Open
                         </button>
-                      )}
-                      {(file.cacheKey || file.cachedPath || localUrl) && file.driveFileId && (
-                        <details className="row-more-menu">
-                          <summary aria-label={`More actions for ${file.filename}`}><UiIcon name="more" /></summary>
-                          <div><button type="button" onClick={() => onRemoveLocalAttachmentCopy(file.id)}>Remove offline copy</button></div>
-                        </details>
                       )}
                     </div>
                   </div>
@@ -8067,10 +7251,8 @@ function EditorPane({
             transfers={transferRecords}
             onAttachItem={onAttachFileBoxItem}
             onRejectItem={onRejectFileBoxItem}
-            onRetrySync={onRunDriveSync}
-            onDownloadAttachment={onDownloadAttachment}
+            onRetrySync={onRunLocalSync}
             onOpenAttachment={onOpenAttachment}
-            onRemoveLocalAttachmentCopy={onRemoveLocalAttachmentCopy}
           />
         </div>
       )}
@@ -8117,11 +7299,11 @@ function EditorPane({
             </div>
           )}
 
-          {(syncing || pendingCount > 0 || failedCount > 0) && (
+          {(saving || pendingCount > 0 || failedCount > 0) && (
             <div className="panel-card details-secondary-card">
               <div className="section-title">Save status</div>
               <div className="muted tiny" style={{ marginBottom: 6 }}>
-                {syncing
+                {saving
                   ? 'Saving changes...'
                   : failedCount
                     ? `${failedCount} item${failedCount === 1 ? '' : 's'} need attention`
@@ -8131,8 +7313,8 @@ function EditorPane({
                 <button
                   className="ghost icon-btn"
                   type="button"
-                  onClick={() => onSyncNow(failedCount > 0)}
-                  disabled={syncing}
+                  onClick={() => onSaveNow(failedCount > 0)}
+                  disabled={saving}
                 >
                   <span className="icon"><UiIcon name="refresh" /></span>
                   {failedCount > 0 ? 'Retry save' : 'Save now'}
@@ -8209,8 +7391,8 @@ function EditorPane({
                     <div className="section-title">Entry status</div>
                     <div className="title-sm">{entry.dateBucket}</div>
                   </div>
-                  <span className={`status-chip ${syncing || hasWork ? 'warning' : 'success'}`}>
-                    {syncing ? 'Syncing' : failedCount ? `${failedCount} failed` : pendingCount ? `${pendingCount} queued` : syncedLabel}
+                  <span className={`status-chip ${saving || hasWork ? 'warning' : 'success'}`}>
+                    {saving ? 'Saving' : failedCount ? `${failedCount} failed` : pendingCount ? `${pendingCount} queued` : syncedLabel}
                   </span>
                 </div>
                 <div className="context-metrics">
@@ -8353,24 +7535,24 @@ function fileBoxRecoveryHint({
   }
   if (item.status === 'failed' || transfer?.status === 'failed' || attachment?.syncStatus === 'failed') {
     return {
-      label: 'Sync failed',
-      detail: 'The file is still linked locally. Retry sync, or reject it if the source file should not be kept.',
+      label: 'Save failed',
+      detail: 'The file is still linked locally. Retry save, or reject it if the source file should not be kept.',
       tone: 'danger',
       canRetry: true,
     }
   }
   if (errorText.includes('404') || errorText.includes('not found') || errorText.includes('remote')) {
     return {
-      label: 'Remote unavailable',
-      detail: 'Drive metadata exists, but the remote blob could not be read. Retry sync after Drive is online or replace the file from this device.',
+      label: 'File unavailable',
+      detail: 'The file could not be read. Reconnect the original folder or add the file again.',
       tone: 'warning',
       canRetry: true,
     }
   }
-  if ((attachment?.driveFileId || item.driveFileId || transfer?.driveFileId) && !attachment?.cacheKey && !attachment?.cachedPath && item.status !== 'attached') {
+  if ((attachment?.localFileId || item.localFileId || transfer?.localFileId) && !attachment?.cacheKey && !attachment?.cachedPath && item.status !== 'attached') {
     return {
-      label: 'Remote only',
-      detail: 'Metadata is synced from Drive. Download the file only when you need to open or attach the local blob.',
+      label: 'File missing',
+      detail: 'The entry still has a file reference. Restore a backup or add the original file.',
       tone: 'warning',
       canRetry: false,
     }
@@ -8402,9 +7584,7 @@ function EntryFileBoxPanel({
   onAttachItem,
   onRejectItem,
   onRetrySync,
-  onDownloadAttachment,
   onOpenAttachment,
-  onRemoveLocalAttachmentCopy,
 }: {
   entry: Entry
   attachments: Attachment[]
@@ -8413,9 +7593,7 @@ function EntryFileBoxPanel({
   onAttachItem: (itemId: string) => void
   onRejectItem: (itemId: string) => void
   onRetrySync: () => void
-  onDownloadAttachment: (attachmentId: string) => void
   onOpenAttachment: (attachmentId: string) => void
-  onRemoveLocalAttachmentCopy: (attachmentId: string) => void
 }) {
   const activeItems = fileBoxItems.filter(
     (item) => item.status !== 'attached' && item.status !== 'rejected' && item.status !== 'removed'
@@ -8460,9 +7638,7 @@ function EntryFileBoxPanel({
                 <div className="connected-row-actions">
                   {attachment && (
                     isRemoteOnly ? (
-                      <button className="pill soft" type="button" onClick={() => onDownloadAttachment(attachment.id)}>
-                        Download
-                      </button>
+                      <span className="muted">Add the original file again or restore a backup.</span>
                     ) : (
                       <button className="pill soft" type="button" onClick={() => onOpenAttachment(attachment.id)}>
                         Open
@@ -8483,9 +7659,6 @@ function EntryFileBoxPanel({
                     <details className="row-more-menu">
                       <summary aria-label={`More actions for ${item.filename}`}><UiIcon name="more" /></summary>
                       <div>
-                        {attachment?.driveFileId && (attachment.cacheKey || attachment.cachedPath) && (
-                          <button type="button" onClick={() => onRemoveLocalAttachmentCopy(attachment.id)}>Remove offline copy</button>
-                        )}
                         <button type="button" onClick={() => onRejectItem(item.id)}>Reject</button>
                       </div>
                     </details>
@@ -8508,9 +7681,7 @@ function FileHubPane({
   onAttachItem,
   onRejectItem,
   onRetrySync,
-  onDownloadAttachment,
   onOpenAttachment,
-  onRemoveLocalAttachmentCopy,
 }: {
   entries: Record<string, Entry>
   attachments: Attachment[]
@@ -8520,9 +7691,7 @@ function FileHubPane({
   onAttachItem: (itemId: string) => void
   onRejectItem: (itemId: string) => void
   onRetrySync: () => void
-  onDownloadAttachment: (attachmentId: string) => void
   onOpenAttachment: (attachmentId: string) => void
-  onRemoveLocalAttachmentCopy: (attachmentId: string) => void
 }) {
   const [hubQuery, setHubQuery] = useState('')
   const attachmentsById = useMemo(() => new Map(attachments.map((att) => [att.id, att])), [attachments])
@@ -8684,17 +7853,16 @@ function FileHubPane({
                     <button className="accent" type="button" onClick={() => onAttachItem(item.id)} disabled={!item.attachmentId || item.status === 'failed'}>Attach</button>
                     {attachment && (
                       isRemoteOnly ? (
-                        <button className="pill soft" type="button" onClick={() => onDownloadAttachment(attachment.id)}>Download</button>
+                        <span className="muted">Add the original file again or restore a backup.</span>
                       ) : (
                         <button className="pill soft" type="button" onClick={() => onOpenAttachment(attachment.id)}>View</button>
                       )
                     )}
-                    {recovery?.canRetry && <button className="ghost subtle" type="button" onClick={onRetrySync}>Retry sync</button>}
+                    {recovery?.canRetry && <button className="ghost subtle" type="button" onClick={onRetrySync}>Retry save</button>}
                     <details className="row-more-menu">
                       <summary aria-label={`More actions for ${item.filename}`}><UiIcon name="more" /></summary>
                       <div>
                         <button type="button" onClick={() => onSelectEntry(item.entryId)}>Open entry</button>
-                        {attachment?.driveFileId && (attachment.cacheKey || attachment.cachedPath) && <button type="button" onClick={() => onRemoveLocalAttachmentCopy(attachment.id)}>Remove offline copy</button>}
                         <button type="button" onClick={() => onRejectItem(item.id)}>Reject</button>
                       </div>
                     </details>
@@ -8709,7 +7877,7 @@ function FileHubPane({
           <details className="connected-card filehub-activity-disclosure">
             <summary>
               <span className="section-title">Activity</span>
-              <span className="muted tiny">Recent file and Drive events</span>
+              <span className="muted tiny">Recent file and Local events</span>
             </summary>
             <div className="connected-list">
               {transfers.slice(0, 12).map((transfer) => (
@@ -8726,16 +7894,16 @@ function FileHubPane({
 function DevicesPane({
   device,
   onRenameDevice,
-  driveConnection,
+  localConnection,
   transferRecords,
 }: {
   device: DeviceProfile
   onRenameDevice: (name: string) => void
-  driveConnection: DriveConnectionState
+  localConnection: LocalConnectionState
   transferRecords: TransferRecord[]
 }) {
   const deviceTransferCount = transferRecords.filter((transfer) => transfer.fromDeviceId === device.id).length
-  const driveStatusLabel = driveConnection.folderId ? 'Linked' : driveConnection.status === 'ready' ? 'Ready' : 'Not linked'
+  const localStatusLabel = localConnection.folderId ? 'Linked' : localConnection.status === 'ready' ? 'Ready' : 'Not linked'
   const lastSeenLabel = new Date(device.lastSeenAt).toLocaleString()
   return (
     <main className="panel editor connected-workspace" data-testid="devices-pane">
@@ -8743,11 +7911,11 @@ function DevicesPane({
         <div>
           <div className="eyebrow">Devices</div>
           <h1>Devices</h1>
-          <p className="muted">Signed-in devices that can sync this notebook.</p>
+          <p className="muted">The device that last saved this notebook.</p>
         </div>
         <div className="connected-metrics">
           <div><strong>1</strong><span>Device</span></div>
-          <div><strong>{driveConnection.status === 'ready' ? 'Ready' : 'Setup'}</strong><span>Drive</span></div>
+          <div><strong>{localConnection.status === 'ready' ? 'Ready' : 'Setup'}</strong><span>Local</span></div>
           <div><strong>{deviceTransferCount}</strong><span>File events</span></div>
         </div>
       </div>
@@ -8755,13 +7923,13 @@ function DevicesPane({
         <div className="connected-card-head">
           <div>
             <div className="section-title">Registered devices</div>
-            <div className="muted tiny">This list updates after each successful Drive sync.</div>
+            <div className="muted tiny">This information is saved with the notebook.</div>
           </div>
         </div>
         <div className="device-toolbar">
           <div className="device-filters" aria-label="Device filters">
             <span className="status-chip success">Current device</span>
-            <span className="status-chip warning">{driveStatusLabel}</span>
+            <span className="status-chip warning">{localStatusLabel}</span>
           </div>
         </div>
         <div className="connected-table devices-table">
@@ -8769,7 +7937,7 @@ function DevicesPane({
             <span>Device</span>
             <span>Device type</span>
             <span>Last seen</span>
-            <span>Drive</span>
+            <span>Local</span>
             <span>File events</span>
             <span>Status</span>
           </div>
@@ -8780,7 +7948,7 @@ function DevicesPane({
             </span>
             <span data-label="Device type">{device.platform}</span>
             <span data-label="Last seen">{lastSeenLabel}</span>
-            <span data-label="Drive">{driveStatusLabel}</span>
+            <span data-label="Local">{localStatusLabel}</span>
             <span data-label="File events">{deviceTransferCount}</span>
             <span data-label="Status"><span className="status-chip success">Local device</span></span>
           </div>
@@ -8811,15 +7979,15 @@ function DevicesPane({
           </div>
         </section>
         <section className="connected-card">
-          <div className="section-title">Drive notebook</div>
+          <div className="section-title">Local notebook</div>
           <div className="settings-output-grid compact">
             <div className="settings-path-card">
-              <div className="settings-path-label">Google Drive folder</div>
-              <div className="settings-path">{driveConnection.folderName || DRIVE_ROOT_FOLDER}</div>
+              <div className="settings-path-label">Notebook folder</div>
+              <div className="settings-path">{localConnection.folderName || LOCAL_ROOT_FOLDER}</div>
             </div>
             <div className="settings-path-card">
               <div className="settings-path-label">Status</div>
-              <div className="settings-path">{driveStatusLabel}</div>
+              <div className="settings-path">{localStatusLabel}</div>
             </div>
             <div className="settings-path-card">
               <div className="settings-path-label">File events from this device</div>
@@ -8848,7 +8016,7 @@ function TransfersPane({
   const failedCount = transfers.filter((transfer) => transfer.status === 'failed' || transfer.status === 'conflict').length
   const transferStages: Array<{ label: string; value: number; hint: string; icon: UiIconName; tone: 'success' | 'warning' | 'danger' }> = [
     { label: 'Queued', value: queuedCount, hint: 'Waiting to upload', icon: 'list', tone: 'warning' },
-    { label: 'Uploading', value: uploadingCount, hint: 'Sending to Drive', icon: 'refresh', tone: 'warning' },
+    { label: 'Uploading', value: uploadingCount, hint: 'Sending to Local', icon: 'refresh', tone: 'warning' },
     { label: 'Available', value: availableCount, hint: 'Ready on devices', icon: 'check', tone: 'success' },
     { label: 'Review', value: failedCount, hint: 'Failed or conflict', icon: 'alert', tone: failedCount ? 'danger' : 'success' },
   ]
@@ -8920,110 +8088,7 @@ function TransfersPane({
   )
 }
 
-function AuthGate({
-  driveConnection,
-  onConnect,
-  onDisconnect,
-  syncing,
-}: {
-  driveConnection: DriveConnectionState
-  onConnect: () => Promise<void>
-  onDisconnect: () => Promise<void>
-  syncing: boolean
-}) {
-  const driveOAuthClient = resolveDriveClientId(driveConnection)
-  const googleOAuthNeedsExternalBrowser = driveOAuthClient.preferredKind === 'web' && isUnsupportedEmbeddedGoogleOAuthHost()
-  const hasPartialAccount = Boolean(driveConnection.connectedAccount || driveConnection.connectedAt || driveConnection.folderId)
-  const friendlyError = authGateErrorMessage(driveConnection.lastError)
-  const connectLabel = syncing
-    ? 'Opening notebook...'
-    : hasPartialAccount
-      ? 'Continue with Google'
-      : 'Continue with Google'
-
-  return (
-    <main className="app-bg auth-gate-shell" data-testid="auth-gate">
-      <section className="auth-gate-panel" aria-labelledby="auth-gate-title">
-        <div className="auth-gate-brand">
-          <img src={logoMark} alt="" />
-          <div>
-            <strong>Easylab</strong>
-            <span>Lab Notebook</span>
-          </div>
-        </div>
-
-        <div className="auth-gate-grid">
-          <div className="auth-gate-copy">
-            <div className="eyebrow">Private notebook</div>
-            <h1 id="auth-gate-title">Easylab Lab Notebook</h1>
-            <p>
-              Sign in with Google to open your notebook. Notes sync through your own Drive and stay available on this device when you are offline.
-            </p>
-            <div className="auth-gate-actions">
-              <button className="accent icon-btn" type="button" onClick={() => void onConnect()} disabled={syncing} data-testid="auth-gate-connect">
-                <span className="icon"><UiIcon name="drive" /></span>
-                {connectLabel}
-              </button>
-              {hasPartialAccount && (
-                <button className="ghost subtle" type="button" onClick={() => void onDisconnect()} disabled={syncing} data-testid="auth-gate-disconnect">
-                  Sign out
-                </button>
-              )}
-            </div>
-            <div className="auth-gate-device-strip" aria-label="Notebook promises">
-              <span><UiIcon name="save" /> Autosaves</span>
-              <span><UiIcon name="refresh" /> Syncs devices</span>
-              <span><UiIcon name="check" /> Your Drive</span>
-            </div>
-            {googleOAuthNeedsExternalBrowser && (
-              <div className="auth-gate-note warning" data-testid="embedded-oauth-warning">
-                Google sign-in cannot finish inside this embedded browser. Open the app in Brave or Chrome for this local build.
-              </div>
-            )}
-            {friendlyError && (
-              <div className="auth-gate-note error" data-testid="auth-gate-error">
-                {friendlyError}
-              </div>
-            )}
-          </div>
-
-          <aside className="auth-gate-card auth-gate-benefits" aria-label="How Easylab sync works">
-            <div>
-              <div className="section-title">Ready after sign-in</div>
-              <p>One Google account opens one private notebook.</p>
-            </div>
-            <div className="auth-benefit-list">
-              <div className="auth-benefit">
-                <span><UiIcon name="folder" /></span>
-                <div>
-                <strong>Your Drive notebook</strong>
-                <p>Entries and attachments stay in your Google Drive.</p>
-                </div>
-              </div>
-              <div className="auth-benefit">
-                <span><UiIcon name="note" /></span>
-                <div>
-                  <strong>Offline editing</strong>
-                  <p>The notebook keeps an offline copy after sign-in, so lab notes remain usable without internet.</p>
-                </div>
-              </div>
-              <div className="auth-benefit">
-                <span><UiIcon name="settings" /></span>
-                <div>
-                  <strong>Account isolation</strong>
-                  <p>Different Google accounts open separate notebooks in Drive.</p>
-                </div>
-              </div>
-            </div>
-          </aside>
-        </div>
-      </section>
-    </main>
-  )
-}
-
-function SyncPane({
-  localWorkspace,
+function LocalStoragePane({
   cachedNotebookSources,
   cachedSourcesLoaded,
   selectedCachedSourceId,
@@ -9031,14 +8096,8 @@ function SyncPane({
   onPreviewCachedNotebooks,
   onSelectCachedSource,
   onCopyCachedNotebook,
-  driveConnection,
-  onDriveConnectionChange,
-  onRunDriveSync,
-  onDisconnectDrive,
-  syncing,
-  manifest,
-  conflicts,
-  syncSummary,
+  entryCount,
+  attachmentCount,
   journalCoreStatus,
   journalCoreSource,
   journalCoreQueueCount,
@@ -9046,478 +8105,58 @@ function SyncPane({
   backupStatus,
   onExportBackup,
   onImportBackup,
-  onResolveConflict,
 }: {
-  localWorkspace: boolean
   cachedNotebookSources: CachedNotebookSource[]
   cachedSourcesLoaded: boolean
   selectedCachedSourceId: string
   cachedSourceStatus: string
-  onPreviewCachedNotebooks: () => Promise<void>
+  onPreviewCachedNotebooks: () => void
   onSelectCachedSource: (sourceId: string) => void
   onCopyCachedNotebook: (sourceId: string) => void
-  driveConnection: DriveConnectionState
-  onDriveConnectionChange: React.Dispatch<React.SetStateAction<DriveConnectionState>>
-  onRunDriveSync: () => Promise<void>
-  onDisconnectDrive: () => Promise<void>
-  syncing: boolean
-  manifest: SyncManifest
-  conflicts: SyncConflict[]
-  syncSummary: DriveSyncSummary | null
-  journalCoreStatus: 'loading' | 'ready' | 'fallback' | 'error'
+  entryCount: number
+  attachmentCount: number
+  journalCoreStatus: string
   journalCoreSource: JournalHydrationResult['source']
   journalCoreQueueCount: number
   journalCoreError: string
   backupStatus: BackupStatus
   onExportBackup: () => Promise<void>
   onImportBackup: (file: File) => Promise<void>
-  onResolveConflict: (conflictId: string, action: ConflictResolutionAction) => void
 }) {
-  const backupInputRef = useRef<HTMLInputElement | null>(null)
-  const [storageHealth, setStorageHealth] = useState<StorageHealth>({ checked: false, supported: false })
-  const [storagePersisting, setStoragePersisting] = useState(false)
-  const driveOAuthClient = resolveDriveClientId(driveConnection)
-  const googleOAuthNeedsExternalBrowser = driveOAuthClient.preferredKind === 'web' && isUnsupportedEmbeddedGoogleOAuthHost()
-  const isDriveConnected = driveConnection.storageMode === 'google-drive' && Boolean(driveConnection.folderId || driveConnection.connectedAt)
-  const account = driveConnection.connectedAccount
-  const connectionStatus = syncing
-    ? 'Syncing'
-    : isDriveConnected
-      ? 'Up to date'
-      : driveConnection.status === 'error'
-        ? 'Needs attention'
-        : 'Sign-in required'
-  const driveActionLabel = syncing
-    ? 'Syncing...'
-    : isDriveConnected
-      ? 'Sync now'
-      : 'Continue with Google'
-
-  const refreshStorageHealth = useCallback(async () => {
-    const storage = typeof navigator !== 'undefined' ? navigator.storage : undefined
-    if (!storage) {
-      setStorageHealth({ checked: true, supported: false, error: 'This browser does not expose storage health APIs.' })
-      return
-    }
-    try {
-      const [persisted, estimate] = await Promise.all([
-        typeof storage.persisted === 'function' ? storage.persisted() : Promise.resolve(undefined),
-        typeof storage.estimate === 'function' ? storage.estimate() : Promise.resolve({} as StorageEstimate),
-      ])
-      setStorageHealth({
-        checked: true,
-        supported: true,
-        persisted,
-        usage: estimate.usage,
-        quota: estimate.quota,
-      })
-    } catch (error) {
-      setStorageHealth({
-        checked: true,
-        supported: true,
-        error: error instanceof Error ? error.message : String(error),
-      })
-    }
-  }, [])
-
-  useEffect(() => {
-    void refreshStorageHealth()
-  }, [refreshStorageHealth])
-
-  const requestPersistentStorage = async () => {
-    const storage = typeof navigator !== 'undefined' ? navigator.storage : undefined
-    if (!storage || typeof storage.persist !== 'function') {
-      setStorageHealth((prev) => ({
-        ...prev,
-        checked: true,
-        supported: Boolean(storage),
-        error: 'Persistent storage cannot be requested in this browser.',
-      }))
-      return
-    }
-    setStoragePersisting(true)
-    try {
-      const persisted = await storage.persist()
-      const estimate = typeof storage.estimate === 'function' ? await storage.estimate() : {}
-      setStorageHealth((prev) => ({
-        ...prev,
-        checked: true,
-        supported: true,
-        persisted,
-        usage: estimate.usage ?? prev.usage,
-        quota: estimate.quota ?? prev.quota,
-        error: persisted ? undefined : 'The browser kept this install in best-effort storage. Open the app periodically so it can sync local changes.',
-      }))
-    } catch (error) {
-      setStorageHealth((prev) => ({
-        ...prev,
-        checked: true,
-        supported: true,
-        error: error instanceof Error ? error.message : String(error),
-      }))
-    } finally {
-      setStoragePersisting(false)
-    }
-  }
-
-  const persistenceLabel = !storageHealth.checked
-    ? 'Checking'
-    : !storageHealth.supported
-      ? 'Not available'
-      : storageHealth.persisted
-        ? 'Persistent'
-        : 'Best effort'
-  const canRequestPersistentStorage =
-    storageHealth.supported &&
-    typeof navigator !== 'undefined' &&
-    typeof navigator.storage?.persist === 'function'
-
-  if (localWorkspace) {
-    const selectedCachedSource = cachedNotebookSources.find((source) => source.id === selectedCachedSourceId)
-    const cachedEntries = selectedCachedSource
-      ? Object.values(selectedCachedSource.snapshot.entries).sort((a, b) => entrySortTimestamp(b) - entrySortTimestamp(a))
-      : []
-    const unavailableAttachments = selectedCachedSource
-      ? selectedCachedSource.snapshot.attachments.length - selectedCachedSource.availableAttachmentIds.length
-      : 0
-
-    return (
-      <main className="panel editor connected-workspace local-workspace-pane" data-testid="sync-pane">
-        <div className="connected-page-head">
-          <div>
-            <div className="eyebrow">Notebook storage</div>
-            <h1>Local notebook</h1>
-            <p className="muted">Notes and copied files stay in this browser’s local storage. The workspace identity remains stable when you close and reopen it.</p>
-          </div>
-        </div>
-        <section className="connected-card" data-testid="local-workspace-card">
-          <div className="section-title">This device</div>
-          <div className="connected-table">
-            <div className="connected-table-row"><span>Workspace</span><strong data-testid="local-workspace-identity" data-workspace-scope={LOCAL_WORKSPACE_SCOPE}>This browser</strong></div>
-            <div className="connected-table-row"><span>Saved notes</span><strong>{manifest.entryCount}</strong></div>
-            <div className="connected-table-row"><span>Copied attachments</span><strong>{manifest.attachmentCount}</strong></div>
-            <div className="connected-table-row"><span>Cloud requests</span><strong>Off while using this workspace</strong></div>
-          </div>
-        </section>
-
-        <section className="connected-card" data-testid="cached-notes-preview">
-          <div className="section-title">Previously saved notes</div>
-          <p className="muted">Preview an existing on-device notebook cache first. Copying creates new local records and leaves that saved notebook untouched.</p>
-          <div className="settings-actions" style={{ marginTop: 10 }}>
-            <button className="ghost icon-btn" type="button" onClick={() => void onPreviewCachedNotebooks()}>
-              <span className="icon"><UiIcon name="search" /></span>
-              {cachedSourcesLoaded ? 'Refresh preview' : 'Preview saved notes'}
-            </button>
-          </div>
-          {cachedSourceStatus && <div className="muted tiny" role="status" style={{ marginTop: 10 }}>{cachedSourceStatus}</div>}
-          {cachedNotebookSources.length > 0 && (
-            <>
-              <label className="field" style={{ marginTop: 12 }}>
-                <span>Saved notebook</span>
-                <select value={selectedCachedSourceId} onChange={(event) => onSelectCachedSource(event.currentTarget.value)}>
-                  {cachedNotebookSources.map((source) => (
-                    <option key={source.id} value={source.id}>{source.label}</option>
-                  ))}
-                </select>
-              </label>
-              {selectedCachedSource && (
-                <>
-                  <div className="connected-table" style={{ marginTop: 12 }}>
-                    <div className="connected-table-row"><span>Notes</span><strong>{cachedEntries.length}</strong></div>
-                    <div className="connected-table-row"><span>Attachments available to copy</span><strong>{selectedCachedSource.availableAttachmentIds.length}</strong></div>
-                    <div className="connected-table-row"><span>Attachments unavailable</span><strong>{unavailableAttachments}</strong></div>
-                  </div>
-                  <ul className="connected-list" data-testid="cached-note-list">
-                    {cachedEntries.slice(0, 8).map((entry) => (
-                      <li key={entry.id} className="connected-list-item">
-                        <span>{entry.dateBucket}</span>
-                        <strong>{entry.title || 'Untitled note'}</strong>
-                      </li>
-                    ))}
-                  </ul>
-                  <button
-                    className="accent icon-btn"
-                    type="button"
-                    onClick={() => onCopyCachedNotebook(selectedCachedSource.id)}
-                    disabled={journalCoreStatus === 'loading'}
-                  >
-                    <span className="icon"><UiIcon name="download" /></span>
-                    Copy these notes here
-                  </button>
-                </>
-              )}
-            </>
-          )}
-        </section>
-
-        <div className="connected-grid two">
-          <section className="connected-card" data-testid="storage-health-card">
-            <div className="section-title">Local storage</div>
-            <div className="connected-table storage-health-table">
-              <div className="connected-table-row"><span>Storage access</span><strong>{storageHealth.supported ? 'Available' : storageHealth.checked ? 'Not available' : 'Checking'}</strong></div>
-              <div className="connected-table-row"><span>Persistence</span><strong data-testid="storage-persistence-status">{persistenceLabel}</strong></div>
-              <div className="connected-table-row"><span>Estimated local usage</span><strong>{storageHealth.usage == null ? 'Unknown' : fileSizeLabel(storageHealth.usage)}</strong></div>
-              <div className="connected-table-row"><span>Estimated quota</span><strong>{storageHealth.quota == null ? 'Unknown' : fileSizeLabel(storageHealth.quota)}</strong></div>
-            </div>
-            <div className="settings-actions" style={{ marginTop: 10 }}>
-              <button className="ghost icon-btn" type="button" onClick={() => void requestPersistentStorage()} disabled={!canRequestPersistentStorage || storagePersisting} data-testid="storage-persist-button">
-                <span className="icon"><UiIcon name="save" /></span>
-                {storagePersisting ? 'Requesting…' : 'Keep offline copy'}
-              </button>
-            </div>
-            {storageHealth.error && <div className="settings-note warning-note">{storageHealth.error}</div>}
-          </section>
-          <section className="connected-card">
-            <div className="section-title">Backup and restore</div>
-            <p className="muted">The portable backup includes note data and the actual copied attachment files.</p>
-            <div className="settings-actions" style={{ marginTop: 10 }}>
-              <button className="ghost icon-btn" type="button" onClick={() => void onExportBackup()}>
-                <span className="icon"><UiIcon name="download" /></span>
-                Export backup
-              </button>
-              <button className="ghost icon-btn" type="button" onClick={() => backupInputRef.current?.click()}>
-                <span className="icon"><UiIcon name="folder" /></span>
-                Restore backup
-              </button>
-              <input ref={backupInputRef} type="file" accept="application/json,.json" style={{ display: 'none' }} data-testid="restore-backup-input" onChange={(event) => {
-                const file = event.currentTarget.files?.[0]
-                event.currentTarget.value = ''
-                if (file) void onImportBackup(file)
-              }} />
-            </div>
-            {backupStatus && <div className={backupStatus.ok ? 'settings-success' : 'settings-error'}>
-              {backupStatus.message}
-              {backupStatus.result && <span> Restored {backupStatus.result.entries} notes, {backupStatus.result.attachments} attachments, and {backupStatus.result.blobs} files.</span>}
-            </div>}
-          </section>
-        </div>
-        <section className="connected-card">
-          <div className="section-title">Notebook save status</div>
-          <div className="connected-table">
-            <div className="connected-table-row"><span>Local database</span><strong>{journalCoreStatus}</strong></div>
-            <div className="connected-table-row"><span>Saved from</span><strong>{journalCoreSource}</strong></div>
-            <div className="connected-table-row"><span>Waiting to save</span><strong>{journalCoreQueueCount}</strong></div>
-          </div>
-          {journalCoreError && <div className="settings-error">{journalCoreError}</div>}
-        </section>
-      </main>
-    )
-  }
-
+  const restoreInput = useRef<HTMLInputElement | null>(null)
+  const selected = cachedNotebookSources.find((source) => source.id === selectedCachedSourceId)
   return (
-    <main className="panel editor connected-workspace" data-testid="sync-pane">
+    <main className="panel editor connected-workspace local-workspace-pane" data-testid="sync-pane">
       <div className="connected-page-head">
-        <div>
-          <div className="eyebrow">Sync</div>
-          <h1>Google Drive</h1>
-          <p className="muted">
-            {isDriveConnected ? 'Your notebook is saved to Drive and available offline on this device.' : 'Sign in with Google to open your notebook.'}
-          </p>
+        <div><p className="eyebrow">Storage</p><h1>Local notebook</h1><p>Entries, tables, drawings and attachments stay together. Choose a workspace folder from the EasyLab tool library.</p></div>
+        <div className="settings-actions">
+          <button className="ghost" type="button" onClick={() => void onExportBackup()}>Export backup</button>
+          <button className="accent" type="button" onClick={() => restoreInput.current?.click()}>Restore backup</button>
         </div>
-        <button className="accent icon-btn" type="button" onClick={() => void onRunDriveSync()} disabled={syncing}>
-          <span className="icon"><UiIcon name="refresh" /></span>
-          {driveActionLabel}
-        </button>
       </div>
-
-      <div className="sync-focus-grid">
-        <section className="connected-card sync-account-card">
-          <div className="section-title">Account</div>
-          {isDriveConnected ? (
-            <div className="drive-account-card" data-testid="drive-account-card">
-              {account?.picture ? <img src={account.picture} alt="" className="drive-account-avatar" /> : <div className="drive-account-avatar fallback">{account?.email?.slice(0, 1).toUpperCase() || 'G'}</div>}
-              <div>
-                <strong>{accountDisplayName(account)}</strong>
-                <span>{accountEmailDisplay(account)}</span>
-                <small>{driveConnection.lastSyncAt ? `Last sync ${new Date(driveConnection.lastSyncAt).toLocaleString()}` : 'All changes saved'}</small>
-              </div>
-              <button className="ghost subtle" type="button" onClick={() => void onDisconnectDrive()} disabled={syncing}>
-                Sign out
-              </button>
-            </div>
-          ) : (
-            <div className="drive-account-card local-only" data-testid="drive-account-card">
-              <div className="drive-account-avatar fallback"><UiIcon name="note" /></div>
-              <div>
-                <strong>Google account required</strong>
-                <span>Sign in to open your notebook.</span>
-                <small>Your Drive stores this notebook.</small>
-                {googleOAuthNeedsExternalBrowser && (
-                  <small className="drive-oauth-browser-note">
-                    Open this app in Brave or Chrome to finish sign-in.
-                  </small>
-                )}
-              </div>
-              <button className="accent" type="button" onClick={() => void onRunDriveSync()} disabled={syncing}>
-                Continue with Google
-              </button>
-            </div>
-          )}
-          {driveConnection.lastError && (
-            <details className="settings-disclosure sync-advanced debug-details">
-              <summary className="settings-disclosure-summary">
-              <span><strong>Drive details</strong><span className="muted tiny">View the latest Drive response.</span></span>
-                <span className="status-chip warning">Needs review</span>
-              </summary>
-              <div className="settings-disclosure-body">
-                <div className="settings-error">{driveConnection.lastError}</div>
-              </div>
-            </details>
-          )}
-        </section>
-
-        <section className="connected-card sync-status-card">
-          <div className="section-title">Notebook</div>
-          <div className="sync-simple-status">
-            <span className={`status-chip ${isDriveConnected ? 'success' : 'warning'}`}>{connectionStatus}</span>
-            <span>{driveConnection.folderName || DRIVE_ROOT_FOLDER}</span>
-          </div>
-          <details className="settings-disclosure sync-advanced debug-details">
-            <summary className="settings-disclosure-summary">
-              <span><strong>Notebook settings</strong><span className="muted tiny">Folder name and latest save.</span></span>
-            </summary>
-            <div className="settings-disclosure-body">
-              <div className="settings-grid">
-                <label className="field">
-                  <span>Notebook name</span>
-                  <input
-                    value={driveConnection.folderName}
-                    onChange={(event) => onDriveConnectionChange((prev) => ({ ...prev, folderName: event.target.value || DRIVE_ROOT_FOLDER }))}
-                    placeholder={DRIVE_ROOT_FOLDER}
-                  />
-                </label>
-                <label className="field">
-                  <span>Last saved</span>
-                  <input value={driveConnection.lastSyncAt ? new Date(driveConnection.lastSyncAt).toLocaleString() : 'Not synced yet'} readOnly />
-                </label>
-              </div>
-            </div>
-          </details>
-        </section>
-      </div>
-
-      <details className="settings-disclosure sync-advanced sync-diagnostics">
-        <summary className="settings-disclosure-summary">
-          <span><strong>Advanced</strong><span className="muted tiny">Backup, offline storage, and conflicts.</span></span>
-          <span className={`status-chip ${conflicts.length ? 'warning' : 'success'}`}>{conflicts.length ? `${conflicts.length} conflict${conflicts.length === 1 ? '' : 's'}` : 'Up to date'}</span>
-        </summary>
-        <div className="settings-disclosure-body connected-grid two">
-        {syncSummary && (
-          <section className="connected-card">
-            <div className="section-title">Last save</div>
-            <div className="connected-table">
-              <div className="connected-table-row"><span>Completed</span><strong>{new Date(syncSummary.syncedAt).toLocaleString()}</strong></div>
-              <div className="connected-table-row"><span>Entries</span><strong>{syncSummary.pulledEntries} pulled / {syncSummary.pushedEntries} pushed</strong></div>
-              <div className="connected-table-row"><span>Attachments</span><strong>{syncSummary.pulledAttachments} pulled / {syncSummary.pushedAttachments} saved</strong></div>
-              <div className="connected-table-row"><span>Files</span><strong>{syncSummary.downloadedBlobs} downloaded / {syncSummary.uploadedBlobs} uploaded</strong></div>
-              <div className="connected-table-row"><span>Deletes</span><strong>{syncSummary.pushedTombstones} saved</strong></div>
-              <div className="connected-table-row"><span>Conflicts</span><strong>{syncSummary.conflicts}</strong></div>
-            </div>
-          </section>
-        )}
-        <section className="connected-card">
-          <div className="section-title">Offline access</div>
-          <div className="connected-table">
-            <div className="connected-table-row"><span>Notebook</span><strong>{journalCoreStatus}</strong></div>
-            <div className="connected-table-row"><span>Loaded from</span><strong>{journalCoreSource}</strong></div>
-            <div className="connected-table-row"><span>Waiting to save</span><strong>{journalCoreQueueCount}</strong></div>
-            <div className="connected-table-row"><span>Drive notebook</span><strong>{driveConnection.folderId ? 'Connected' : 'Not connected'}</strong></div>
-          </div>
-          {journalCoreError && <div className="settings-error">{journalCoreError}</div>}
-        </section>
-        <section className="connected-card" data-testid="storage-health-card">
-          <div className="section-title">Offline storage</div>
-          <p className="muted">The notebook keeps an offline copy on this device. Files download when opened.</p>
-          <div className="connected-table storage-health-table">
-            <div className="connected-table-row"><span>Storage access</span><strong>{storageHealth.supported ? 'Available' : storageHealth.checked ? 'Not available' : 'Checking'}</strong></div>
-            <div className="connected-table-row"><span>Persistence</span><strong data-testid="storage-persistence-status">{persistenceLabel}</strong></div>
-            <div className="connected-table-row"><span>Estimated local usage</span><strong>{storageHealth.usage == null ? 'Unknown' : fileSizeLabel(storageHealth.usage)}</strong></div>
-            <div className="connected-table-row"><span>Estimated quota</span><strong>{storageHealth.quota == null ? 'Unknown' : fileSizeLabel(storageHealth.quota)}</strong></div>
-            <div className="connected-table-row"><span>Attachment blob policy</span><strong>On demand</strong></div>
-          </div>
-          <div className="settings-actions" style={{ marginTop: 10 }}>
-            <button
-              className="ghost icon-btn"
-              type="button"
-              onClick={() => void requestPersistentStorage()}
-              disabled={!canRequestPersistentStorage || storagePersisting}
-              data-testid="storage-persist-button"
-            >
-              <span className="icon"><UiIcon name="save" /></span>
-              {storagePersisting ? 'Requesting...' : 'Keep offline copy'}
-            </button>
-          </div>
-          {storageHealth.error && <div className="settings-note warning-note" data-testid="storage-health-note">{storageHealth.error}</div>}
-        </section>
-        <section className="connected-card">
-          <div className="section-title">Backup and restore</div>
-          <p className="muted">Export a private backup with entries, files, conflicts, and offline file copies.</p>
-          <div className="settings-actions" style={{ marginTop: 10 }}>
-            <button className="ghost icon-btn" type="button" onClick={() => void onExportBackup()}>
-              <span className="icon"><UiIcon name="download" /></span>
-              Export backup
-            </button>
-            <button className="ghost icon-btn" type="button" onClick={() => backupInputRef.current?.click()}>
-              <span className="icon"><UiIcon name="folder" /></span>
-              Restore backup
-            </button>
-            <input
-              ref={backupInputRef}
-              type="file"
-              accept="application/json,.json"
-              style={{ display: 'none' }}
-              data-testid="restore-backup-input"
-              onChange={(event) => {
-                const file = event.currentTarget.files?.[0]
-                event.currentTarget.value = ''
-                if (file) void onImportBackup(file)
-              }}
-            />
-          </div>
-          {backupStatus && (
-            <div className={backupStatus.ok ? 'settings-success' : 'settings-error'}>
-              {backupStatus.message}
-              {backupStatus.result && (
-                <span> Restored {backupStatus.result.entries} entries, {backupStatus.result.attachments} attachments, and {backupStatus.result.blobs} blobs.</span>
-              )}
-            </div>
-          )}
-        </section>
-        <section className="connected-card">
-          <div className="section-title">Notebook summary</div>
-          <div className="connected-table">
-            <div className="connected-table-row"><span>Entries</span><strong>{manifest.entryCount}</strong></div>
-            <div className="connected-table-row"><span>Attachments</span><strong>{manifest.attachmentCount}</strong></div>
-            <div className="connected-table-row"><span>Inbox files</span><strong>{manifest.fileBoxCount}</strong></div>
-            <div className="connected-table-row"><span>File events</span><strong>{manifest.transferCount}</strong></div>
-          </div>
-        </section>
-        <section className="connected-card">
-          <div className="section-title">Conflicts</div>
-          <div className="connected-list">
-            {conflicts.length === 0 && <div className="connected-empty">No conflicts.</div>}
-            {conflicts.map((conflict) => (
-              <div className="connected-row" key={conflict.id}>
-                <div className="connected-row-icon"><UiIcon name="alert" /></div>
-                <div className="connected-row-main">
-                  <strong>{conflict.entityKind} - {conflict.entityId}</strong>
-                  <span>{conflict.summary}</span>
-                  {conflict.resolution === 'pending' ? (
-                    <div className="conflict-actions">
-                      <button className="ghost" type="button" onClick={() => onResolveConflict(conflict.id, 'local-won')}>Use local</button>
-                      <button className="ghost" type="button" onClick={() => onResolveConflict(conflict.id, 'remote-won')}>Use Drive copy</button>
-                      <button className="ghost" type="button" onClick={() => onResolveConflict(conflict.id, 'kept-copy')}>Keep both</button>
-                    </div>
-                  ) : (
-                    <span className="status-chip success">{conflict.resolution}</span>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        </section>
+      <input ref={restoreInput} type="file" accept="application/json" hidden data-testid="restore-backup-input" onChange={(event) => { const file = event.currentTarget.files?.[0]; if (file) void onImportBackup(file); event.currentTarget.value = '' }} />
+      <section className="connected-card" data-testid="local-workspace-card">
+        <div className="section-title">This notebook</div>
+        <div className="connected-table">
+          <div className="connected-table-row"><span>Entries</span><strong>{entryCount}</strong></div>
+          <div className="connected-table-row"><span>Attachments</span><strong>{attachmentCount}</strong></div>
+          <div className="connected-table-row"><span>Database</span><strong>{journalCoreStatus}</strong></div>
+          <div className="connected-table-row"><span>Loaded from</span><strong>{journalCoreSource}</strong></div>
+          <div className="connected-table-row"><span>Waiting to save</span><strong>{journalCoreQueueCount}</strong></div>
         </div>
-      </details>
+        {journalCoreError ? <div className="settings-error">{journalCoreError}</div> : null}
+        {backupStatus ? <div role="status" className={backupStatus.ok ? 'settings-success' : 'settings-error'}>{backupStatus.message}</div> : null}
+      </section>
+      <section className="connected-card" data-testid="cached-notes-preview">
+        <div className="connected-card-head"><div><div className="section-title">Import older local notes</div><p className="muted tiny">Preview a previous browser notebook, then copy only the notes you choose.</p></div><button className="ghost" type="button" onClick={onPreviewCachedNotebooks}>Preview saved notes</button></div>
+        {cachedSourcesLoaded && cachedNotebookSources.length === 0 ? <div className="connected-empty">No older local notebooks found.</div> : null}
+        {cachedNotebookSources.length ? <div className="settings-actions">
+          <select aria-label="Saved notebook" value={selectedCachedSourceId} onChange={(event) => onSelectCachedSource(event.target.value)}>{cachedNotebookSources.map((source) => <option key={source.id} value={source.id}>{source.label}</option>)}</select>
+          <button className="accent" type="button" disabled={!selected} onClick={() => selected && onCopyCachedNotebook(selected.id)}>Copy these notes here</button>
+        </div> : null}
+        {selected ? <ul className="connected-list" data-testid="cached-note-list">{Object.values(selected.snapshot.entries).map((entry) => <li key={entry.id} className="connected-list-item"><strong>{entry.title}</strong><span>{entry.dateBucket}</span></li>)}</ul> : null}
+        {cachedSourceStatus ? <div role="status" className="muted tiny">{cachedSourceStatus}</div> : null}
+      </section>
     </main>
   )
 }
@@ -10230,24 +8869,10 @@ function insertDividerBlock(editor: ReactEditor) {
 }
 
 function parseTableFromClipboard(text: string): string[][] | null {
-  const rows = text
-    .trim()
-    .split(/\r?\n/)
-    .map((row) => row.split('\t'))
-    .filter((row) => row.length > 0)
-  const hasTable = rows.some((row) => row.length > 1)
-  if (!hasTable || rows.length === 0) return null
-  return rows
+  return text.includes('\t') ? parseGrid(text) : null
 }
 
-function parseWorkbookClipboard(text: string): string[][] {
-  const trimmed = text.replace(/\r/g, '').trimEnd()
-  if (!trimmed) return [['']]
-  return trimmed.split('\n').map((row) => {
-    const delimiter = row.includes('\t') ? '\t' : ','
-    return row.split(delimiter).map((cell) => cell.trim().replace(/^"(.*)"$/, '$1').replace(/""/g, '"'))
-  })
-}
+const parseWorkbookClipboard = parseGrid
 
 function WorkbookSheet({
   data,
@@ -10953,7 +9578,7 @@ function EditorInsertBar({
               <button className="pill soft" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { insertHeadingBlock(editor, 2); setMobileMoreOpen(false); mobileMoreButtonRef.current?.focus() }}>
                 <UiIcon name="note" /><span>Heading</span>
               </button>
-              <button className="pill soft" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { insertTableBlock(editor, [['Sample', 'Value']]); setMobileMoreOpen(false); mobileMoreButtonRef.current?.focus() }}>
+              <button className="pill soft" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { insertTableBlock(editor, Array.from({length: 4}, () => ['', '', '', ''])); setMobileMoreOpen(false); mobileMoreButtonRef.current?.focus() }}>
                 <UiIcon name="table" /><span>Table</span>
               </button>
               <button className="pill soft" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { cameraRef.current?.click(); setMobileMoreOpen(false); mobileMoreButtonRef.current?.focus() }}>
@@ -11108,7 +9733,7 @@ function EditorInsertBar({
             <UiIcon name="check" />
             Checklist
           </button>
-          <button className="pill soft" type="button" aria-label="Table" title="Insert table" onMouseDown={(e) => e.preventDefault()} onClick={() => insertTableBlock(editor, [['Sample', 'Value']])}>
+          <button className="pill soft" type="button" aria-label="Table" title="Insert table" onMouseDown={(e) => e.preventDefault()} onClick={() => insertTableBlock(editor, Array.from({length: 4}, () => ['', '', '', '']))}>
             <UiIcon name="table" />
             Table
           </button>
@@ -11116,7 +9741,7 @@ function EditorInsertBar({
             <UiIcon name="image" />
             Image
           </button>
-          <button className="pill soft" type="button" aria-label="Drawing" title="Insert drawing area" onMouseDown={(e) => e.preventDefault()} onClick={() => insertAttachmentMetaBlocks(editor, [{ id: newId('b-'), type: 'drawing', strokes: [], height: 300 }])}>
+          <button className="pill soft" type="button" aria-label="Drawing" title="Insert drawing area" onMouseDown={(e) => e.preventDefault()} onClick={() => insertAttachmentMetaBlocks(editor, [{ id: newId('b-'), type: 'drawing', strokes: [], height: 172 }])}>
             <UiIcon name="edit" />
             Draw
           </button>
@@ -11152,28 +9777,28 @@ function EditorInsertBar({
           </button>
           {desktopMoreOpen && (
             <div className="toolbar-popover desktop-toolbar-popover" id="desktop-editor-more-menu" role="menu">
-              <button className="pill soft tablet-more-only" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { setAlign(editor, 'left'); setDesktopMoreOpen(false) }}>
+              <button className="pill soft tablet-more-only extra-alignment" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { setAlign(editor, 'left'); setDesktopMoreOpen(false) }}>
                 <AlignIcon align="left" /><span>Align left</span>
               </button>
-              <button className="pill soft tablet-more-only" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { setAlign(editor, 'center'); setDesktopMoreOpen(false) }}>
+              <button className="pill soft tablet-more-only extra-alignment" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { setAlign(editor, 'center'); setDesktopMoreOpen(false) }}>
                 <AlignIcon align="center" /><span>Align center</span>
               </button>
-              <button className="pill soft tablet-more-only" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { setAlign(editor, 'right'); setDesktopMoreOpen(false) }}>
+              <button className="pill soft tablet-more-only extra-alignment" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { setAlign(editor, 'right'); setDesktopMoreOpen(false) }}>
                 <AlignIcon align="right" /><span>Align right</span>
               </button>
-              <button className="pill soft tablet-more-only" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { setAlign(editor, 'justify'); setDesktopMoreOpen(false) }}>
+              <button className="pill soft tablet-more-only extra-alignment" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { setAlign(editor, 'justify'); setDesktopMoreOpen(false) }}>
                 <AlignIcon align="justify" /><span>Justify</span>
               </button>
-              <button className="pill soft tablet-more-only" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { insertChecklistBlock(editor); setDesktopMoreOpen(false) }}>
+              <button className="pill soft" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { insertChecklistBlock(editor); setDesktopMoreOpen(false) }}>
                 <UiIcon name="check" /><span>Checklist</span>
               </button>
-              <button className="pill soft tablet-more-only" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { insertTableBlock(editor, [['Sample', 'Value']]); setDesktopMoreOpen(false) }}>
+              <button className="pill soft tablet-more-only" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { insertTableBlock(editor, Array.from({length: 4}, () => ['', '', '', ''])); setDesktopMoreOpen(false) }}>
                 <UiIcon name="table" /><span>Table</span>
               </button>
               <button className="pill soft tablet-more-only" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { insertListBlock(editor, 'dot'); setDesktopMoreOpen(false) }}>
                 <UiIcon name="list" /><span>Bulleted list</span>
               </button>
-              <button className="pill soft tablet-more-only" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { fileRef.current?.click(); setDesktopMoreOpen(false) }}>
+              <button className="pill soft" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { fileRef.current?.click(); setDesktopMoreOpen(false) }}>
                 <UiIcon name="file" /><span>Attach file</span>
               </button>
               <button className="pill soft" type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { insertHeadingBlock(editor, 2); setDesktopMoreOpen(false) }}>
@@ -11216,7 +9841,7 @@ function EditorInsertBar({
         multiple
         style={{ display: 'none' }}
         onChange={(e) => {
-          void pickAndInsert(e.target.files)
+          void pickAndInsert(e.target.files).catch(()=>{})
           e.currentTarget.value = ''
         }}
       />
@@ -11228,7 +9853,7 @@ function EditorInsertBar({
         data-testid="camera-input"
         style={{ display: 'none' }}
         onChange={(e) => {
-          void pickAndInsert(e.target.files)
+          void pickAndInsert(e.target.files).catch(()=>{})
           e.currentTarget.value = ''
         }}
       />
@@ -11238,7 +9863,7 @@ function EditorInsertBar({
         multiple
         style={{ display: 'none' }}
         onChange={(e) => {
-          void pickAndInsert(e.target.files)
+          void pickAndInsert(e.target.files).catch(()=>{})
           e.currentTarget.value = ''
         }}
       />
@@ -11675,61 +10300,6 @@ function ListItemElement({ element, attributes, children }: RenderElementProps) 
   )
 }
 
-function DrawingSurface({
-  strokes,
-  onChange,
-  height = 300,
-}: {
-  strokes: DrawingStroke[]
-  onChange?: (strokes: DrawingStroke[]) => void
-  height?: number
-}) {
-  const [tool, setTool] = useState<'pen' | 'eraser'>('pen')
-  const [draft, setDraft] = useState<DrawingStroke | null>(null)
-  const pointsFor = (event: React.PointerEvent<SVGSVGElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect()
-    return { x: ((event.clientX - rect.left) / rect.width) * 720, y: ((event.clientY - rect.top) / rect.height) * height }
-  }
-  const eraseAt = (point: { x: number; y: number }) => {
-    onChange?.(strokes.filter((stroke) => !stroke.points.some((p) => Math.hypot(p.x - point.x, p.y - point.y) < 14)))
-  }
-  return (
-    <div className="notebook-drawing" data-testid="drawing-surface">
-      {onChange && <div className="drawing-toolbar">
-        <button type="button" className={`pill soft ${tool === 'pen' ? 'active-pill' : ''}`} onClick={() => setTool('pen')}>Pen</button>
-        <button type="button" className={`pill soft ${tool === 'eraser' ? 'active-pill' : ''}`} onClick={() => setTool('eraser')}>Eraser</button>
-        <button type="button" className="pill soft" onClick={() => onChange([])} disabled={!strokes.length}>Clear</button>
-      </div>}
-      <svg
-        viewBox={`0 0 720 ${height}`}
-        role="img"
-        aria-label="Freehand notebook drawing"
-        onPointerDown={(event) => {
-          if (!onChange) return
-          event.currentTarget.setPointerCapture(event.pointerId)
-          const point = pointsFor(event)
-          if (tool === 'eraser') return eraseAt(point)
-          setDraft({ id: newId('stroke-'), points: [point], color: '#155e54', width: 3 })
-        }}
-        onPointerMove={(event) => {
-          if (!onChange || !(event.buttons & 1)) return
-          const point = pointsFor(event)
-          if (tool === 'eraser') return eraseAt(point)
-          setDraft((current) => current ? { ...current, points: [...current.points, point] } : current)
-        }}
-        onPointerUp={() => {
-          if (draft && draft.points.length) onChange?.([...strokes, draft])
-          setDraft(null)
-        }}
-      >
-        {[...strokes, ...(draft ? [draft] : [])].map((stroke) => (
-          <polyline key={stroke.id} points={stroke.points.map((p) => `${p.x},${p.y}`).join(' ')} fill="none" stroke={stroke.color} strokeWidth={stroke.width} strokeLinecap="round" strokeLinejoin="round" />
-        ))}
-      </svg>
-    </div>
-  )
-}
-
 function AttachmentElement({ element, attributes, children }: RenderElementProps) {
   const editor = useSlateStatic()
   const ctx = useContext(EditorAttachmentContext)
@@ -11765,20 +10335,14 @@ function AttachmentElement({ element, attributes, children }: RenderElementProps
     </div>
   }
 
-  if (isImageAttachment && meta) {
-    const width = meta.width ?? 720
-    const opacity = meta.opacity ?? 1
-    return <div {...attributes} contentEditable={false} className="readonly-block notebook-image-editor" style={{ maxWidth: width, marginInline: meta.align === 'right' ? 'auto 0' : meta.align === 'center' ? 'auto' : '0 auto' }}>
-      <div className="image-adjust-toolbar">
-        <label>Size <input aria-label="Image width" type="range" min="240" max="960" value={width} onChange={(event) => updateMeta({ ...meta, width: Number(event.target.value) })} /></label>
-        <label>Opacity <input aria-label="Image opacity" type="range" min="20" max="100" value={Math.round(opacity * 100)} onChange={(event) => updateMeta({ ...meta, opacity: Number(event.target.value) / 100 })} /></label>
-        {(['left', 'center', 'right'] as const).map((align) => <button key={align} type="button" className={`pill soft ${meta.align === align ? 'active-pill' : ''}`} onClick={() => updateMeta({ ...meta, align })}>{align}</button>)}
-      </div>
-      <div className="annotated-image-stage">
-        {url ? <img src={url} alt={title} style={{ opacity }} /> : <div className="media-placeholder">Image preview unavailable</div>}
-        <DrawingSurface strokes={meta.strokes ?? []} onChange={(strokes) => updateMeta({ ...meta, strokes })} />
-      </div>
-      <div className="title-sm">{title}</div>
+  if (meta?.type === 'image') {
+    return <div {...attributes} contentEditable={false} className="notebook-media-block">
+      <NotebookImage block={meta} src={url} title={title} onChange={updateMeta}
+        onMove={direction => {
+          const at = ReactEditor.findPath(editor, element)
+          const next = at[0] + direction
+          if (next >= 0 && next < editor.children.length) Transforms.moveNodes(editor, { at, to: [next] })
+        }} />
       {children}
     </div>
   }
@@ -11840,64 +10404,20 @@ function TableElement({ element, attributes, children }: RenderElementProps) {
     Transforms.setNodes(editor, { meta: nextMeta }, { at: path })
   }
 
-  const addRow = () => {
-    const columns = Math.max(1, ...data.map((row) => row.length))
-    updateTable([...data, Array.from({ length: columns }, () => '')])
-  }
-
-  const addColumn = () => {
-    updateTable(data.map((row) => [...row, '']))
-  }
-
-  const toggleHeader = () => {
-    updateTable(data, !headerRow)
-  }
-
-  return (
-    <div {...attributes} contentEditable={false} className="readonly-block table-block">
-      {isEditing && (
-        <div className="table-toolbar">
-          <button className="pill soft" type="button" onClick={addRow}>
-            + Row
-          </button>
-          <button className="pill soft" type="button" onClick={addColumn}>
-            + Column
-          </button>
-          <button className="pill soft" type="button" onClick={toggleHeader}>
-            {headerRow ? 'Header on' : 'Header off'}
-          </button>
-        </div>
-      )}
-      <div className="table-editor">
-        <table>
-          <tbody>
-            {data.map((row, rIdx) => (
-              <tr key={`${meta?.id ?? 'row'}-${rIdx}`} className={headerRow && rIdx === 0 ? 'header-row' : ''}>
-                {row.map((cell, cIdx) => (
-                  <td key={`${meta?.id ?? 'cell'}-${rIdx}-${cIdx}`} className={headerRow && rIdx === 0 ? 'th' : ''}>
-                    <input
-                      value={cell}
-                      disabled={!isEditing}
-                      onChange={(e) => {
-                        const next = data.map((rowData, rowIndex) =>
-                          rowIndex === rIdx
-                            ? rowData.map((val, colIndex) => (colIndex === cIdx ? e.target.value : val))
-                            : rowData
-                        )
-                        updateTable(next)
-                      }}
-                      placeholder={headerRow && rIdx === 0 ? 'Header' : 'Value'}
-                    />
-                  </td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {children}
-    </div>
-  )
+  return <div {...attributes} contentEditable={false} className="journal-sheet"
+    onKeyDown={event=>event.stopPropagation()} onPaste={event=>event.stopPropagation()}>
+    <PasteGrid label="Entry table" value={serializeGrid(data)} onChange={text=>updateTable(parseGrid(text))}
+      minColumns={Math.max(1,...data.map(row=>row.length))} disabled={!isEditing}
+      hasHeader={headerRow} onHeaderChange={enabled=>updateTable(data,enabled)}/>
+    {isEditing && <div className="journal-sheet-tools">
+      <button type="button" onClick={()=>updateTable(data.map(row=>[...row,'']))}>+ Column</button>
+      {data[0]?.length>1 && <button type="button" onClick={()=>{
+        if(data.some(row=>row.at(-1)) && !window.confirm('Delete the last column and its values?')) return
+        updateTable(data.map(row=>row.slice(0,-1)))
+      }}>Delete last column</button>}
+    </div>}
+    {children}
+  </div>
 }
 
 function mergeRuns(runs: TextRun[]): TextRun[] {
@@ -12308,38 +10828,11 @@ function BlockRenderer({ block, attachments, attachmentUrls, onUpdateBlock, onPr
       const attachment = attachments[block.attachmentId]
       const src = attachmentUrls[block.attachmentId] ?? attachment?.thumbnail
       const imageTitle = block.caption ?? attachment?.filename ?? 'Image'
-      return (
-        <figure className="media-card media-image-card" data-testid="image-block-card" style={{ maxWidth: block.width ?? 720, marginInline: block.align === 'right' ? 'auto 0' : block.align === 'center' ? 'auto' : '0 auto' }}>
-          <div className="media-thumb media-desktop-preview" data-testid="image-block-preview">
-            {src ? (
-              onPreviewImage ? (
-                <button className="media-image-open" type="button" onClick={() => onPreviewImage(src, imageTitle)} aria-label={`Enlarge ${imageTitle}`} title="Open image preview">
-                  <img src={src} alt={imageTitle} style={{ opacity: block.opacity ?? 1 }} />
-                  <span>View image</span>
-                </button>
-              ) : <img src={src} alt={imageTitle} style={{ opacity: block.opacity ?? 1 }} />
-            ) : (
-              <div className="media-placeholder">Image</div>
-            )}
-          </div>
-          <div className="media-mobile-row" data-testid="image-block-mobile">
-            <span className="media-mobile-icon" aria-hidden="true">
-              Image
-            </span>
-            <div className="media-mobile-meta">
-              <div className="title-sm">{imageTitle}</div>
-              {attachment?.filesize ? <p className="muted tiny">{attachment.filesize}</p> : null}
-            </div>
-          </div>
-          <figcaption>
-            <div className="title-sm">{imageTitle}</div>
-            <p className="muted tiny">{attachment?.filesize ?? ''}</p>
-          </figcaption>
-        </figure>
-      )
+      return <NotebookImage block={block} src={src} title={imageTitle}
+        onPreview={src && onPreviewImage ? () => onPreviewImage(src, imageTitle) : undefined}/>
     }
     case 'drawing':
-      return <DrawingSurface strokes={block.strokes ?? []} height={block.height ?? 300} onChange={onUpdateBlock ? (strokes) => onUpdateBlock({ ...block, strokes }) : undefined} />
+      return <DrawingSurface strokes={block.strokes ?? []} height={block.height ?? 220} />
     case 'file': {
       const attachment = attachments[block.attachmentId]
       return (
@@ -12783,7 +11276,7 @@ function SettingsModal({
         <div className="modal-head">
           <div>
             <div className="title-sm">Settings</div>
-              <div className="muted tiny">Account, files, and advanced tools.</div>
+              <div className="muted tiny">Files, backup and advanced tools.</div>
           </div>
           <button className="ghost" onClick={onClose} type="button">Close</button>
         </div>
@@ -12792,7 +11285,7 @@ function SettingsModal({
           <div className="settings-row">
             <div>
               <div className="title-sm">Notebook</div>
-              <div className="muted tiny">Google Drive keeps this notebook backed up. This device keeps an offline copy after sign-in.</div>
+              <div className="muted tiny">Choose Workspace folder in the tool library to change where EasyLab saves your notes.</div>
             </div>
             <button className="ghost" type="button" onClick={onEditSetup}>
               Notebook location
@@ -12800,9 +11293,9 @@ function SettingsModal({
           </div>
           <div className="settings-grid">
             <div className="settings-path-card">
-              <div className="settings-path-label">Drive notebook</div>
+              <div className="settings-path-label">Local notebook</div>
               <div className="title-sm">Primary notebook</div>
-              <div className="settings-path-use">Entries, attachments, and devices sync through Google Drive.</div>
+              <div className="settings-path-use">Notes, drawings, tables and attachments stay together.</div>
             </div>
             <div className="settings-path-card">
               <div className="settings-path-label">Files</div>
@@ -12811,7 +11304,7 @@ function SettingsModal({
             </div>
             <div className="settings-path-card">
               <div className="settings-path-label">Offline access</div>
-              <div className="title-sm">Available after sign-in</div>
+              <div className="title-sm">Available in the selected folder</div>
               <div className="settings-path-use">Recent work remains editable without internet.</div>
             </div>
           </div>
@@ -13164,7 +11657,7 @@ function SetupWizard({
                   placeholder={suggestedPaths.syncRoot}
                 />
                 {canPickPaths && (
-                  <button className="ghost" type="button" onClick={() => handlePick('syncRoot', 'sync folder')}>
+                  <button className="ghost" type="button" onClick={() => handlePick('syncRoot', 'file references folder')}>
                     Browse
                   </button>
                 )}

@@ -158,7 +158,7 @@ function validateEnvelopeBase(value: unknown, kind: SyncEntityEnvelope<unknown>[
   if (!isNonEmptyString(value.updatedByDeviceId)) return fail(`${kind} envelope updatedByDeviceId is required.`)
   if (!optionalTimestamp(value, 'deletedAt')) return fail(`${kind} envelope deletedAt must be an ISO timestamp.`)
   if (typeof value.deletedAt !== 'undefined') {
-    return fail(`${kind} envelope deletedAt must be represented by a Drive v1 tombstone.`)
+    return fail(`${kind} envelope deletedAt must be represented by a tombstone.`)
   }
   if (!isRecord(value.payload)) return fail(`${kind} envelope payload must be an object.`)
   if (!isNonEmptyString(value.payload.id)) return fail(`${kind} payload id is required.`)
@@ -233,7 +233,7 @@ export function validateTransferEnvelope(value: unknown): ValidationResult<SyncE
   const payload = base.value.payload
   if (!isNonEmptyString(payload.filename)) return fail('Transfer payload filename is required.')
   if (!isNonEmptyString(payload.fromDeviceId) || !isNonEmptyString(payload.fromDeviceName)) return fail('Transfer payload source device is required.')
-  if (payload.provider !== 'google-drive') return fail('Transfer payload provider must be google-drive.')
+  if (payload.provider !== 'local') return fail('Transfer payload provider must be local.')
   if (!isEnumValue(payload.status, TRANSFER_STATUSES)) return fail('Transfer payload status is invalid.')
   if (!isIsoTimestamp(payload.createdAt) || !isIsoTimestamp(payload.updatedAt)) return fail('Transfer payload timestamps must be ISO timestamps.')
   if (!optionalTimestamp(payload, 'completedAt')) return fail('Transfer payload completedAt must be an ISO timestamp.')
@@ -245,7 +245,7 @@ export function validateTransferEnvelope(value: unknown): ValidationResult<SyncE
 export function validateTombstone(value: unknown): ValidationResult<TombstoneRecord> {
   if (!isRecord(value)) return fail('Tombstone must be an object.')
   if (!isNonEmptyString(value.id)) return fail('Tombstone id is required.')
-  if (!isEnumValue(value.entityKind, ENTITY_KINDS)) return fail('Tombstone entityKind is not supported by Drive v1.')
+  if (!isEnumValue(value.entityKind, ENTITY_KINDS)) return fail('Tombstone entityKind is not supported.')
   if (!isNonEmptyString(value.entityId)) return fail('Tombstone entityId is required.')
   if (!isIsoTimestamp(value.deletedAt)) return fail('Tombstone deletedAt must be an ISO timestamp.')
   if (!isNonEmptyString(value.deletedByDeviceId)) return fail('Tombstone deletedByDeviceId is required.')
@@ -256,7 +256,7 @@ export function validateTombstone(value: unknown): ValidationResult<TombstoneRec
 export function validateConflict(value: unknown): ValidationResult<SyncConflict> {
   if (!isRecord(value)) return fail('Conflict must be an object.')
   if (!isNonEmptyString(value.id)) return fail('Conflict id is required.')
-  if (!isEnumValue(value.entityKind, ENTITY_KINDS)) return fail('Conflict entityKind is not supported by Drive v1.')
+  if (!isEnumValue(value.entityKind, ENTITY_KINDS)) return fail('Conflict entityKind is not supported.')
   if (!isNonEmptyString(value.entityId)) return fail('Conflict entityId is required.')
   if (!isIsoTimestamp(value.localUpdatedAt)) return fail('Conflict localUpdatedAt must be an ISO timestamp.')
   if (!isIsoTimestamp(value.remoteUpdatedAt)) return fail('Conflict remoteUpdatedAt must be an ISO timestamp.')
@@ -269,7 +269,7 @@ export function validateConflict(value: unknown): ValidationResult<SyncConflict>
 export function validateManifest(value: unknown): ValidationResult<SyncManifest> {
   if (!isRecord(value)) return fail('Manifest must be an object.')
   if (value.version !== 1) return fail('Manifest version must be 1.')
-  if (value.provider !== 'google-drive') return fail('Manifest provider must be google-drive.')
+  if (value.provider !== 'local') return fail('Manifest provider must be local.')
   if (!isNonEmptyString(value.rootFolderName)) return fail('Manifest rootFolderName is required.')
   if (!isIsoTimestamp(value.createdAt) || !isIsoTimestamp(value.updatedAt)) return fail('Manifest timestamps must be ISO timestamps.')
   if (!Array.isArray(value.devices)) return fail('Manifest devices must be an array.')

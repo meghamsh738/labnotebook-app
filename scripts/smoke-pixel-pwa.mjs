@@ -301,7 +301,7 @@ try {
   }
 
   const uiText = fs.existsSync(uiDumpFile) ? fs.readFileSync(uiDumpFile, 'utf8') : ''
-  const hasLabNotebookUi = /Lab Notebook|Easylab Lab Notebook|Google Drive Sync|Device-owned sync without an Easylab cloud server|Connect \/ Sync Drive|Offline storage/i.test(uiText)
+  const hasLabNotebookUi = /Lab Notebook|Easylab Lab Notebook|New entry|Offline storage/i.test(uiText)
   const hasChromeWebViewSurface = /content-desc="Web View"|class="android\.view\.SurfaceView"/.test(uiText)
   if (!hasLabNotebookUi) {
     if (!hasChromeWebViewSurface) {

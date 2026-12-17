@@ -2296,62 +2296,6 @@
     content: none;
   }
 
-  .mobile-sync-strip {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0;
-    overflow: hidden;
-    border: 1px solid rgba(32, 48, 42, 0.12);
-    border-radius: 18px;
-    background: rgba(255, 252, 245, 0.96);
-    box-shadow: 0 14px 36px rgba(20, 38, 32, 0.13);
-  }
-
-  .mobile-sync-strip > div {
-    display: flex;
-    min-width: 0;
-    min-height: 58px;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    padding: 8px 5px;
-    border-right: 1px solid rgba(32, 48, 42, 0.1);
-    text-align: center;
-  }
-
-  .mobile-sync-strip > div:last-of-type {
-    border-right: 0;
-  }
-
-  .mobile-sync-strip .ui-icon {
-    width: 17px;
-    height: 17px;
-    color: var(--accent);
-  }
-
-  .mobile-sync-strip span {
-    color: var(--muted);
-    font: 600 10px/1 var(--font-sans);
-  }
-
-  .mobile-sync-strip strong {
-    overflow: visible;
-    color: var(--ink);
-    font: 700 11px/1.08 var(--font-sans);
-    text-overflow: clip;
-    white-space: normal;
-  }
-
-  .mobile-sync-strip p {
-    grid-column: 1 / -1;
-    margin: 0;
-    padding: 8px 10px 10px;
-    border-top: 1px solid rgba(32, 48, 42, 0.1);
-    color: var(--muted);
-    font: 600 11px/1.25 var(--font-sans);
-  }
-
   .mobile-pwa-nav {
     min-height: 58px;
     border: 1px solid rgba(32, 48, 42, 0.12);
@@ -2523,8 +2467,6 @@
     margin-top: 0;
   }
 }
-
-/* Desktop Sync final override: make Drive setup read like a notebook-native control room. */
 @media (min-width: 761px) and (min-height: 521px), (min-width: 761px) and (hover: hover) and (pointer: fine) {
   [data-testid='sync-pane'].connected-workspace {
     gap: 12px;
@@ -3430,8 +3372,6 @@
     text-transform: uppercase;
   }
 }
-
-/* Mobile Files reference pass: native file-manager rhythm with on-demand Drive clarity. */
 @media (max-width: 760px), (max-height: 520px) and (hover: none) and (pointer: coarse) {
   [data-testid='file-hub-pane'].connected-workspace {
     gap: 10px;
@@ -3611,7 +3551,6 @@
     display: block;
   }
 
-  body:has([data-testid='file-hub-pane']) .mobile-sync-strip,
   body:has([data-testid='file-hub-pane']) .mobile-capture-secondary {
     display: none;
   }
@@ -13531,62 +13470,6 @@ code,
     content: none;
   }
 
-  .mobile-sync-strip {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0;
-    overflow: hidden;
-    border: 1px solid rgba(32, 48, 42, 0.12);
-    border-radius: 18px;
-    background: rgba(255, 252, 245, 0.96);
-    box-shadow: 0 14px 36px rgba(20, 38, 32, 0.13);
-  }
-
-  .mobile-sync-strip > div {
-    display: flex;
-    min-width: 0;
-    min-height: 58px;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    padding: 8px 5px;
-    border-right: 1px solid rgba(32, 48, 42, 0.1);
-    text-align: center;
-  }
-
-  .mobile-sync-strip > div:last-of-type {
-    border-right: 0;
-  }
-
-  .mobile-sync-strip .ui-icon {
-    width: 17px;
-    height: 17px;
-    color: var(--accent);
-  }
-
-  .mobile-sync-strip span {
-    color: var(--muted);
-    font: 600 10px/1 var(--font-sans);
-  }
-
-  .mobile-sync-strip strong {
-    overflow: visible;
-    color: var(--ink);
-    font: 700 11px/1.08 var(--font-sans);
-    text-overflow: clip;
-    white-space: normal;
-  }
-
-  .mobile-sync-strip p {
-    grid-column: 1 / -1;
-    margin: 0;
-    padding: 8px 10px 10px;
-    border-top: 1px solid rgba(32, 48, 42, 0.1);
-    color: var(--muted);
-    font: 600 11px/1.25 var(--font-sans);
-  }
-
   .mobile-pwa-nav {
     min-height: 58px;
     border: 1px solid rgba(32, 48, 42, 0.12);
@@ -14057,21 +13940,6 @@ kbd {
 }
 
 @media (max-width: 760px), (max-height: 520px) and (hover: none) and (pointer: coarse) {
-  .mobile-sync-strip {
-    min-height: 42px;
-    border-radius: 15px 15px 0 0;
-  }
-
-  .mobile-sync-strip > div {
-    min-height: 42px;
-    padding: 6px 4px;
-  }
-
-  .mobile-sync-strip p {
-    padding: 6px 10px 8px;
-    font-size: 10px;
-    line-height: 1.25;
-  }
 
   .mobile-capture-dock {
     bottom: max(68px, calc(env(safe-area-inset-bottom) + 68px));
@@ -14215,8 +14083,7 @@ kbd {
 .connected-table-row small,
 .connected-row-main span,
 .filehub-table small,
-.mobile-pwa-nav,
-.mobile-sync-strip {
+.mobile-pwa-nav {
   font-family: var(--font-body);
   letter-spacing: 0;
 }
@@ -14455,65 +14322,6 @@ kbd {
   white-space: nowrap;
 }
 
-.drive-account-card {
-  display: grid;
-  grid-template-columns: 46px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-  margin: 12px 0 16px;
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--surface) 88%, var(--accent) 12%);
-}
-
-.drive-account-card.local-only {
-  border-color: rgba(32, 48, 42, 0.12);
-  background: color-mix(in srgb, var(--surface) 92%, var(--surface-2) 8%);
-}
-
-.drive-account-avatar {
-  display: grid;
-  width: 46px;
-  height: 46px;
-  place-items: center;
-  border: 1px solid rgba(32, 48, 42, 0.12);
-  border-radius: 50%;
-  background: var(--surface);
-  color: var(--accent);
-  font-weight: 700;
-  object-fit: cover;
-}
-
-.drive-account-avatar.fallback .ui-icon {
-  width: 20px;
-  height: 20px;
-}
-
-.drive-account-card > div:nth-child(2) {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-
-.drive-account-card strong,
-.drive-account-card span,
-.drive-account-card small {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.drive-account-card small {
-  color: var(--text-3);
-}
-
-.drive-account-card .drive-oauth-browser-note {
-  color: var(--danger);
-  white-space: normal;
-}
-
 .auth-gate-shell {
   display: grid;
   place-items: center;
@@ -14622,10 +14430,6 @@ kbd {
   box-shadow: 0 18px 42px rgba(20, 38, 32, 0.08);
 }
 
-.auth-gate-card .drive-account-card {
-  margin-top: 12px;
-}
-
 .auth-gate-status .connected-table-row {
   grid-template-columns: minmax(120px, 0.75fr) minmax(0, 1.25fr);
 }
@@ -14648,14 +14452,6 @@ kbd {
 }
 
 @media (max-width: 760px) {
-  .drive-account-card {
-    grid-template-columns: 42px minmax(0, 1fr);
-  }
-
-  .drive-account-card > button {
-    grid-column: 1 / -1;
-    width: 100%;
-  }
 
   .auth-gate-shell {
     place-items: stretch;
@@ -14867,23 +14663,6 @@ kbd {
   padding: 16px;
   border-radius: 10px;
   box-shadow: 0 14px 34px rgba(20, 38, 32, 0.07);
-}
-
-.auth-gate-card .drive-account-card {
-  grid-template-columns: 42px minmax(0, 1fr);
-  gap: 10px;
-  margin: 10px 0 14px;
-  padding: 12px;
-}
-
-.auth-gate-card .drive-account-card > button {
-  grid-column: 1 / -1;
-  justify-self: start;
-}
-
-.auth-gate-card .drive-account-avatar {
-  width: 42px;
-  height: 42px;
 }
 
 .auth-gate-status .connected-table-row {
@@ -15929,8 +15708,7 @@ kbd {
 }
 
 .settings-path-card,
-.connected-table-row,
-.drive-account-card {
+.connected-table-row {
   border-color: var(--journal-line);
   border-radius: var(--journal-radius);
   background: var(--journal-surface-soft);
@@ -15963,15 +15741,13 @@ kbd {
 }
 
 .mobile-pwa-nav,
-.mobile-capture-dock,
-.mobile-sync-strip {
+.mobile-capture-dock {
   display: none;
 }
 
 @media (min-width: 761px) {
   .mobile-pwa-nav,
   .mobile-capture-dock,
-  .mobile-sync-strip,
   .mobile-days-calendar-strip,
   .mobile-close-sidebar {
     display: none !important;
@@ -16202,10 +15978,6 @@ kbd {
     background: var(--journal-green-dark);
   }
 
-  .mobile-sync-strip {
-    display: none !important;
-  }
-
   .connected-workspace {
     padding: calc(18px + env(safe-area-inset-top, 0px)) 14px calc(92px + env(safe-area-inset-bottom, 0px));
   }
@@ -16226,8 +15998,7 @@ kbd {
     grid-template-columns: 1fr;
   }
 
-  .connected-card,
-  .drive-account-card {
+  .connected-card {
     padding: 14px;
   }
 }
@@ -19117,7 +18888,6 @@ kbd {
   .settings-disclosure,
   .settings-disclosure-summary,
   .settings-disclosure-body,
-  .drive-account-card,
   .field,
   .field input,
   .filehub-toolbar,
@@ -19131,7 +18901,6 @@ kbd {
   .connected-empty,
   .settings-path-card,
   .settings-disclosure,
-  .drive-account-card,
   .field input {
     overflow: hidden !important;
   }
@@ -19147,9 +18916,6 @@ kbd {
   .settings-disclosure-summary .muted,
   .settings-path,
   .settings-path-label,
-  .drive-account-card strong,
-  .drive-account-card span,
-  .drive-account-card small,
   .field span,
   .field input,
   .status-chip {
@@ -19162,10 +18928,7 @@ kbd {
   .connected-table-row > span,
   .connected-table-row > strong,
   .connected-row-main > span,
-  .connected-row-main > strong,
-  .drive-account-card strong,
-  .drive-account-card span,
-  .drive-account-card small {
+  .connected-row-main > strong {
     overflow: hidden !important;
     text-overflow: ellipsis !important;
   }
@@ -19183,17 +18946,6 @@ kbd {
   .settings-disclosure-summary > .settings-status-row {
     justify-self: end !important;
     max-width: 180px !important;
-    white-space: nowrap !important;
-  }
-
-  .drive-account-card {
-    grid-template-columns: 44px minmax(0, 1fr) auto !important;
-    align-items: center !important;
-  }
-
-  .drive-account-card > button {
-    justify-self: end !important;
-    max-width: 160px !important;
     white-space: nowrap !important;
   }
 }
@@ -19225,7 +18977,6 @@ kbd {
   .settings-disclosure-body,
   .settings-output-grid,
   .settings-path-card,
-  .drive-account-card,
   .field,
   .field input {
     min-width: 0 !important;
@@ -19241,10 +18992,7 @@ kbd {
   .connected-row-main span,
   .connected-row-main strong,
   .settings-disclosure-summary span,
-  .settings-path,
-  .drive-account-card strong,
-  .drive-account-card span,
-  .drive-account-card small {
+  .settings-path {
     overflow-wrap: anywhere !important;
     white-space: normal !important;
   }
@@ -22685,10 +22433,6 @@ kbd {
   padding: 16px !important;
 }
 
-[data-testid='sync-pane'] .sync-account-card .drive-account-card {
-  margin: 0 !important;
-}
-
 .sync-simple-status {
   display: grid;
   gap: 10px;
@@ -22708,10 +22452,6 @@ kbd {
 [data-testid='sync-pane'] .sync-status-card .settings-disclosure-body {
   display: grid;
   gap: 12px;
-}
-
-[data-testid='sync-pane'] .sync-status-card .oauth-details {
-  margin: 0 !important;
 }
 
 [data-testid='sync-pane'] > .sync-diagnostics {
@@ -24026,30 +23766,6 @@ kbd {
     padding: 12px !important;
   }
 
-  .drive-account-card {
-    grid-template-columns: auto minmax(0, 1fr) !important;
-    gap: 10px !important;
-    padding: 12px !important;
-    border-radius: 14px !important;
-  }
-
-  .drive-account-card .ghost,
-  .drive-account-card .accent {
-    grid-column: 1 / -1 !important;
-    justify-self: stretch !important;
-    min-height: 34px !important;
-    font-size: 12px !important;
-  }
-
-  .drive-account-card strong {
-    font-size: 13.5px !important;
-  }
-
-  .drive-account-card span,
-  .drive-account-card small {
-    font-size: 11.5px !important;
-  }
-
   .mobile-settings-pane {
     padding: 12px 12px var(--mobile-bottom-reserve) !important;
   }
@@ -24103,26 +23819,12 @@ kbd {
     grid-template-columns: 42px minmax(0, 1fr) !important;
   }
 
-  .mobile-settings-card .ui-icon,
-  .mobile-settings-card .drive-avatar {
+  .mobile-settings-card .ui-icon {
     width: 34px !important;
     height: 34px !important;
     border-radius: 13px !important;
     color: #06745e !important;
     background: #e4f2ed !important;
-  }
-
-  .mobile-settings-card .drive-avatar {
-    display: grid !important;
-    place-items: center !important;
-    font-weight: 800 !important;
-  }
-
-  .mobile-settings-card .drive-avatar img {
-    width: 100% !important;
-    height: 100% !important;
-    border-radius: inherit !important;
-    object-fit: cover !important;
   }
 
   .mobile-settings-card span,
@@ -24289,10 +23991,6 @@ kbd {
     background: rgba(255, 253, 247, 0.94) !important;
     box-shadow: 0 14px 34px rgba(16, 31, 25, 0.18) !important;
     backdrop-filter: blur(18px) !important;
-  }
-
-  .mobile-sync-strip {
-    display: none !important;
   }
 
   .mobile-capture-secondary,
@@ -24893,10 +24591,6 @@ kbd {
 
   [data-testid='sync-pane'] .connected-grid.two > section:nth-child(n+2) {
     display: none !important;
-  }
-
-  .drive-account-card {
-    padding: 10px !important;
   }
 
   .mobile-settings-pane {
@@ -26705,10 +26399,6 @@ body .panel.editor .editor-header .editor-actions .edit-actions [data-testid='en
     overflow-x: auto !important;
   }
 
-  .mobile-sync-strip {
-    display: none !important;
-  }
-
   .mobile-capture-dock {
     bottom: calc(70px + env(safe-area-inset-bottom, 0px)) !important;
   }
@@ -28374,8 +28064,7 @@ body,
   .connected-row,
   .attachment-row,
   .settings-path-card,
-  .settings-disclosure-summary,
-  .drive-account-card {
+  .settings-disclosure-summary {
     border-radius: 9px !important;
     box-shadow: none !important;
   }
@@ -28866,10 +28555,6 @@ body,
     min-height: 96px !important;
     padding: 12px !important;
     text-align: left !important;
-  }
-
-  .mobile-capture-dock .mobile-sync-strip {
-    display: none !important;
   }
 
   [data-testid='file-hub-pane'] .connected-page-head,
@@ -30380,18 +30065,6 @@ body,
     margin-top: 4px !important;
   }
 
-  .drive-account-card {
-    min-height: 70px !important;
-    padding: 10px !important;
-    border-radius: 12px !important;
-  }
-
-  .drive-account-avatar {
-    width: 40px !important;
-    height: 40px !important;
-    font-size: 18px !important;
-  }
-
   .settings-grid {
     gap: 8px !important;
   }
@@ -30754,40 +30427,6 @@ body,
 
   [data-testid='sync-pane'] .sync-focus-grid {
     gap: 8px !important;
-  }
-
-  .drive-account-card {
-    display: grid !important;
-    grid-template-columns: 38px minmax(0, 1fr) !important;
-    gap: 10px !important;
-    min-height: 0 !important;
-    padding: 10px !important;
-  }
-
-  .drive-account-avatar {
-    width: 38px !important;
-    height: 38px !important;
-    font-size: 15px !important;
-  }
-
-  .drive-account-card strong {
-    font-size: 13px !important;
-  }
-
-  .drive-account-card span,
-  .drive-account-card small {
-    font-size: 11px !important;
-    line-height: 1.25 !important;
-  }
-
-  .drive-account-card button {
-    grid-column: 2 !important;
-    width: fit-content !important;
-    min-height: 32px !important;
-    height: 32px !important;
-    padding: 0 12px !important;
-    border-radius: 10px !important;
-    font-size: 11.5px !important;
   }
 
   .mobile-capture-dock {

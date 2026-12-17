@@ -1,0 +1,23 @@
+#root .page-figure { margin: 15px 0; width: 100%; max-width: 100%; }
+#root .page-figure figcaption { color:#41506b; font-size: 13px; font-weight:550; padding-top:7px; }
+.figure-placement { max-width:100%; }
+.figure-photo { position:relative; }
+.figure-photo > img { display:block; width:100%; height:auto; border-radius:3px; }
+.page-figure.is-editable .figure-photo { outline:2px solid #285af4; }
+#root button.figure-size { position:absolute; bottom:-7px; right:-7px; background:white; border:2px solid #174cf5; border-radius:2px; padding:0; width:15px; height:15px; min-height:0; cursor:nwse-resize; touch-action:none; }
+#root button.figure-open { position:absolute; right:10px; bottom:10px; padding:6px 12px; background:#fff; font-size:13px; color:#1538a1; border-radius:6px; box-shadow:0 2px 6px #0002; }
+#root .figure-tools, #root .page-ink-tools { display:flex; flex-wrap:wrap; align-items:center; gap:5px; background:white; border:1px solid #d5dce7; padding:5px 8px; border-radius:9px; margin-bottom:11px; width:fit-content; box-shadow:0 3px 8px #1830520d; }
+#root .figure-tools :is(button,select), #root .page-ink-tools button { font:550 13px/1.4 system-ui; color:#263957; background:white; border:0; border-radius:5px; width:auto; padding:4px 7px; min-height:28px; }
+#root .figure-tools button:hover,#root .page-ink-tools button:hover,#root .figure-tools button[aria-pressed=true], #root .page-ink-tools button[aria-pressed=true] { background:#e9efff;color:#163fda; }
+#root .figure-tools label { display:flex; gap:7px; padding-inline:8px; align-items:center; color:#243453; font:500 13px system-ui; }
+#root .figure-tools input[type=range] { width:82px; height:22px; accent-color:#174cf5; border:none; padding:0; }
+#root .page-drawing { position:relative; border:1px solid #e4e9f2; border-radius:6px; max-width:720px; margin:12px 0; }
+#root .page-drawing.is-live:not(.ink-overlay) { background-image:radial-gradient(#d6deed 1px, transparent 1px); background-size:18px 18px; }
+#root .page-drawing svg { width:100%; display:block; }
+#root .page-drawing.is-live svg { touch-action:none; cursor:crosshair; }
+#root .ink-overlay { position:absolute; inset:0; margin:0; border:none; max-width:none; pointer-events:none; }
+#root .ink-overlay.is-live { pointer-events:auto; }
+#root .ink-overlay svg { height:100%; }
+#root .ink-overlay .page-ink-tools { position:absolute; top:6px; left:6px; max-width:calc(100% - 12px); }
+#root .page-ink-tools button.ink-swatch { width:16px; height:16px; min-height:0; border-radius:50%; padding:0; margin:0 4px; }
+#root .page-ink-tools button.ink-swatch[aria-pressed=true] { outline:1.5px solid #7d8ba5; outline-offset:3px; }

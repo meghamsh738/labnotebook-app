@@ -1715,43 +1715,6 @@ body [data-testid='sync-pane'] .sync-diagnostics {
   box-shadow: none !important;
 }
 
-body .drive-account-card {
-  display: grid !important;
-  grid-template-columns: 40px minmax(0, 1fr) auto !important;
-  align-items: center !important;
-  gap: 12px !important;
-  margin-top: 8px !important;
-  padding: 14px !important;
-  border: 1px solid var(--el-line) !important;
-  border-radius: var(--el-radius) !important;
-  background: var(--el-paper) !important;
-}
-
-body .drive-account-avatar {
-  width: 40px !important;
-  height: 40px !important;
-}
-
-body .drive-account-card > div:nth-child(2) {
-  display: grid !important;
-  min-width: 0 !important;
-  gap: 2px !important;
-}
-
-body .drive-account-card > div:nth-child(2) strong,
-body .drive-account-card > div:nth-child(2) span,
-body .drive-account-card > div:nth-child(2) small {
-  overflow: hidden !important;
-  text-overflow: ellipsis !important;
-  white-space: nowrap !important;
-}
-
-body .drive-account-card > div:nth-child(2) span,
-body .drive-account-card > div:nth-child(2) small {
-  color: var(--el-muted) !important;
-  font-size: 11px !important;
-}
-
 body .sync-simple-status {
   display: grid !important;
   gap: 8px !important;
@@ -2437,18 +2400,8 @@ body .auth-gate-card {
     display: block !important;
   }
 
-  body [data-testid='sync-pane'] .connected-page-head > button,
-  body [data-testid='sync-pane'] .drive-account-card > button {
+  body [data-testid='sync-pane'] .connected-page-head > button {
     min-height: 40px !important;
-  }
-
-  body .drive-account-card {
-    grid-template-columns: 38px minmax(0, 1fr) !important;
-  }
-
-  body .drive-account-card > button {
-    grid-column: 1 / -1 !important;
-    justify-self: start !important;
   }
 
   body [data-testid='sync-pane'] .sync-diagnostics {
@@ -2590,8 +2543,7 @@ body .auth-gate-card {
     border-bottom: 0 !important;
   }
 
-  body .mobile-settings-pane .mobile-settings-card > .ui-icon,
-  body .mobile-settings-pane .mobile-settings-card > .drive-avatar {
+  body .mobile-settings-pane .mobile-settings-card > .ui-icon {
     grid-column: 1 !important;
     width: 32px !important;
     height: 32px !important;
@@ -3262,7 +3214,6 @@ body .app-shell > main.panel.editor > [data-testid='protocol-view'].blocks {
   body .panel.editor .editor-header .editor-actions [data-testid='edit-note-btn'].icon-btn,
   body .panel.editor .editor-header .editor-actions .edit-actions > button,
   body [data-testid='sync-pane'] .connected-page-head > button,
-  body [data-testid='sync-pane'] .drive-account-card > button,
   body .mobile-settings-pane button.ghost,
   body .mobile-settings-pane button.accent,
   body .mobile-settings-pane summary,
@@ -4485,18 +4436,6 @@ body [data-testid='sync-pane'] .sync-diagnostics > summary > .status-chip {
     width: 100% !important;
     padding-right: 16px !important;
     padding-left: 16px !important;
-  }
-
-  body [data-testid='sync-pane'] .drive-account-card {
-    grid-template-columns: 40px minmax(0, 1fr) !important;
-    border-right: 0 !important;
-    border-left: 0 !important;
-    border-radius: 0 !important;
-  }
-
-  body [data-testid='sync-pane'] .drive-account-card > button {
-    grid-column: 2 !important;
-    justify-self: start !important;
   }
 }
 

@@ -164,7 +164,6 @@ async function seedSmokeEntry(page, entryId) {
       dataRoot: 'Pixel local cache',
       attachmentsRoot: 'Pixel local cache/attachments',
       exportRoot: 'Pixel local cache/exports',
-      syncRoot: 'Google Drive/Easylab Lab Notebook',
     }
     const readJson = (key, fallback) => {
       try {
@@ -210,7 +209,6 @@ async function seedSmokeEntry(page, entryId) {
     }
     window.localStorage.setItem('labnote.setupComplete', '1')
     window.localStorage.setItem('labnote.appPaths', JSON.stringify(paths))
-    window.localStorage.setItem('labnote.masterSyncPath', paths.syncRoot)
     window.localStorage.setItem('labnote.enableSmokeHooks', '1')
     window.localStorage.setItem('labnote.entries', JSON.stringify(entries))
     return { dateBucket, title: entries[id].title }
@@ -387,7 +385,6 @@ try {
     screenshotSize,
     notes: [
       'This proves the installed Pixel PWA accepted an image through the mobile capture input and queued an attachment, file box item, and transfer record.',
-      'It does not by itself prove the full real Google Drive Pixel-to-desktop round trip.',
     ],
   })
   console.log(`Pixel PWA capture smoke accepted: ${screenshotFile}`)

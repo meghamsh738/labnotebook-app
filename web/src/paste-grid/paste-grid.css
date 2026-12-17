@@ -1,0 +1,191 @@
+.easylab-paste-grid {
+  --pg-accent: var(--accent, #1d50f5);
+  --pg-ink: var(--ink, #142138);
+  --pg-muted: #607087;
+  --pg-line: #d7deea;
+  --pg-soft: #edf3ff;
+  --pg-error: #fff3df;
+  color: var(--pg-ink);
+  font: 14px/1.35 Inter, "IBM Plex Sans", ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  min-width: 0;
+}
+
+.easylab-paste-grid__sr-only {
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+.easylab-paste-grid__toolbar,
+.easylab-paste-grid__toolbar-actions,
+.easylab-paste-grid__header-control,
+.easylab-paste-grid__formula {
+  align-items: center;
+  display: flex;
+}
+
+.easylab-paste-grid__toolbar {
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+.easylab-paste-grid__toolbar.has-actions-only { justify-content: flex-end; }
+
+.easylab-paste-grid__toolbar-actions { gap: 5px; }
+.easylab-paste-grid__header-control { gap: 8px; font-weight: 600; }
+.easylab-paste-grid__header-control[hidden] { display: none; }
+.easylab-paste-grid__header-control input { accent-color: var(--pg-accent); height: 17px; width: 17px; }
+
+.easylab-paste-grid__button {
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: #1745cf;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 650;
+  padding: 7px 9px;
+}
+
+.easylab-paste-grid__button:hover { background: var(--pg-soft); }
+.easylab-paste-grid__button:focus-visible { outline: 2px solid var(--pg-accent); outline-offset: 1px; }
+.easylab-paste-grid__button:disabled { cursor: default; opacity: .46; }
+
+.easylab-paste-grid__formula {
+  border: 1px solid var(--pg-line);
+  border-radius: 8px;
+  margin-bottom: 10px;
+  min-height: 38px;
+  overflow: hidden;
+}
+
+.easylab-paste-grid__address {
+  align-self: stretch;
+  align-items: center;
+  background: #f7f9fc;
+  border-right: 1px solid var(--pg-line);
+  display: flex;
+  flex: 0 0 70px;
+  font-family: "IBM Plex Mono", ui-monospace, monospace;
+  font-weight: 650;
+  justify-content: center;
+}
+
+.easylab-paste-grid textarea.easylab-paste-grid__formula-input {
+  resize: none;
+  min-height: 38px;
+  height: 38px;
+  line-height: 18px;
+  background: white;
+  border: 0;
+  color: var(--pg-ink);
+  flex: 1;
+  font: inherit;
+  min-width: 0;
+  outline: 0;
+  padding: 9px 12px;
+}
+
+.easylab-paste-grid__formula:focus-within { border-color: var(--pg-accent); box-shadow: 0 0 0 1px var(--pg-accent); }
+
+.easylab-paste-grid__viewport {
+  border: 1px solid var(--pg-line);
+  border-radius: 9px;
+  max-height: min(460px, 52vh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.easylab-paste-grid__table {
+  border-collapse: separate;
+  border-spacing: 0;
+  min-width: 100%;
+  table-layout: fixed;
+}
+
+.easylab-paste-grid__table:focus { outline: 0; }
+.easylab-paste-grid__table th { background: #f5f8fc; color: #526179; font: 600 12px/1.2 "IBM Plex Mono", ui-monospace, monospace; }
+.easylab-paste-grid__column { border-bottom: 1px solid var(--pg-line); height: 29px; min-width: 145px; position: sticky; top: 0; z-index: 3; }
+.easylab-paste-grid__corner { border-bottom: 1px solid var(--pg-line); border-right: 1px solid var(--pg-line); left: 0; min-width: 42px; position: sticky; top: 0; width: 42px; z-index: 4; }
+.easylab-paste-grid__row { border-bottom: 1px solid var(--pg-line); border-right: 1px solid var(--pg-line); left: 0; position: sticky; text-align: center; width: 42px; z-index: 2; }
+.easylab-paste-grid__cell { background: #fff; border-bottom: 1px solid var(--pg-line); border-right: 1px solid var(--pg-line); height: 39px; min-width: 145px; padding: 0; position: relative; }
+.easylab-paste-grid__cell:last-child { border-right: 0; }
+.easylab-paste-grid__table tr:last-child > * { border-bottom: 0; }
+.easylab-paste-grid__cell :is(input,textarea) { background: transparent; border: 0; border-radius: 0; color: var(--pg-ink); font: inherit; height: 100%; min-width: 0; outline: 0; padding: 8px 11px; width: 100%; }
+.easylab-paste-grid__cell textarea { height: 64px; min-height: 64px; resize: vertical; display: block; }
+.easylab-paste-grid__cell.is-selected { background: #f4f7ff; }
+.easylab-paste-grid__cell.is-focus { box-shadow: inset 0 0 0 2px var(--pg-accent); z-index: 1; }
+.easylab-paste-grid__cell.has-error { background: var(--pg-error); }
+.easylab-paste-grid__cell.has-error.is-focus { box-shadow: inset 0 0 0 2px var(--pg-accent); }
+.easylab-paste-grid__cell.has-error :is(input,textarea) { padding-left: 32px; }
+.easylab-paste-grid__warning { align-items: center; background: #db8600; border-radius: 50%; color: #fff; display: flex; font-size: 10px; font-weight: 800; height: 15px; justify-content: center; left: 10px; pointer-events: none; position: absolute; top: 12px; width: 15px; }
+.easylab-paste-grid__table .is-header-row .easylab-paste-grid__cell { background: #e7efff; font-weight: 700; }
+.easylab-paste-grid__issue { align-items: center; background: var(--pg-error); border: 1px solid #efd6ab; border-radius: 8px; color: #704300; display: flex; font-weight: 600; margin-top: 10px; min-height: 40px; padding: 8px 12px; }
+.easylab-paste-grid__issue[hidden] { display: none; }
+
+@media (max-width: 650px) {
+  .easylab-paste-grid__toolbar { align-items: flex-start; gap: 8px; }
+  .easylab-paste-grid__toolbar-actions { flex-direction: column; }
+  .easylab-paste-grid__button { padding: 4px 6px; }
+  .easylab-paste-grid__column,
+  .easylab-paste-grid__cell { min-width: 122px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .easylab-paste-grid * { scroll-behavior: auto !important; }
+}
+
+/* Keep global form and card rules from changing the shape of the sheet. */
+section.easylab-paste-grid[data-paste-grid] {
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  min-width: 0;
+}
+.easylab-paste-grid[data-paste-grid] label.easylab-paste-grid__header-control:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  flex-direction: row;
+  margin: 0;
+  gap: 7px;
+  min-width: 0;
+  font-size: 13px;
+  color: var(--pg-ink);
+}
+.easylab-paste-grid[data-paste-grid] .easylab-paste-grid__header-control input[type=checkbox] {
+  flex: none;
+  width: 17px;
+  height: 17px;
+  min-height: 0 !important;
+  margin: 0;
+}
+.easylab-paste-grid[data-paste-grid] .easylab-paste-grid__cell > :is(input,textarea) {
+  display: block;
+  background: transparent !important;
+  width: 100% !important;
+  max-width: none;
+  box-sizing: border-box;
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: 0;
+  box-shadow: none !important;
+}
+.easylab-paste-grid[data-paste-grid] .easylab-paste-grid__cell > input {
+  min-height: 36px !important;
+}
+.easylab-paste-grid[data-paste-grid] .easylab-paste-grid__formula > textarea.easylab-paste-grid__formula-input {
+  width: 0;
+  box-sizing: border-box;
+  flex: 1;
+  border: 0 !important;
+  box-shadow: none !important;
+  min-height: 38px !important;
+  height: 38px;
+  margin: 0;
+  resize: none;
+}

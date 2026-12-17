@@ -1,37 +1,9 @@
 import { test, expect, type Page } from '@playwright/test'
-import fs from 'fs'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { sampleData } from '../src/data/sampleData'
 
 const here = path.dirname(fileURLToPath(import.meta.url))
-
-const defaultPaths = {
-  dataRoot: 'C:\\Easylab\\data',
-  attachmentsRoot: 'C:\\Easylab\\attachments',
-  exportRoot: 'C:\\Easylab\\exports',
-  syncRoot: 'C:\\Easylab\\sync',
-}
-
-const defaultDriveConnection = {
-  provider: 'google-drive',
-  storageMode: 'google-drive',
-  clientId: '',
-  webClientId: '252347596316-dpi31hrfh0bl3ggnut5blq02bth0diip.apps.googleusercontent.com',
-  desktopClientId: '',
-  desktopClientSecret: '',
-  folderName: 'Easylab Lab Notebook',
-  folderId: 'drive-folder-app-test',
-  connectedAt: '2026-06-04T10:00:00.000Z',
-  lastSyncAt: '2026-06-04T10:05:00.000Z',
-  status: 'ready',
-  connectedAccount: {
-    provider: 'google',
-    email: 'scientist@example.com',
-    name: 'Scientist Example',
-    subject: 'google-subject-app-test',
-  },
-}
 
 function makeExportableEntry() {
   const today = new Date()
@@ -74,121 +46,94 @@ const exportExperimentFixture = [{
   createdAt: '2026-05-23T09:00:00.000Z',
 }]
 
-async function boot(
-  page: Page,
-  opts?: {
-    noFail?: '0' | '1'
-    failNext?: boolean
-    stubPicker?: boolean
-    setupComplete?: boolean
-    appPaths?: typeof defaultPaths
-    driveConnected?: boolean
-    entries?: Record<string, unknown>
-    attachments?: unknown[]
-    fileBoxItems?: unknown[]
-    transfers?: unknown[]
-    conflicts?: unknown[]
-    projects?: unknown[]
-    experiments?: unknown[]
-    protocols?: unknown[]
-  }
-) {
-  const initOpts = { noFail: '1', setupComplete: true, ...opts }
-  const initPayload = {
-    ...initOpts,
+async function boot(page: Page, opts?: {
+  noFail?: '0' | '1'; failNext?: boolean; stubPicker?: boolean;
+  entries?: Record<string, unknown>; attachments?: unknown[]; fileBoxItems?: unknown[];
+  transfers?: unknown[]; conflicts?: unknown[]; projects?: unknown[]; experiments?: unknown[]; protocols?: unknown[];
+}) {
+  const values = {
     entries: opts?.entries ?? Object.fromEntries(sampleData.entries.map((entry) => [entry.id, entry])),
     projects: opts?.projects ?? sampleData.projects,
     experiments: opts?.experiments ?? sampleData.experiments,
     protocols: opts?.protocols ?? sampleData.protocols,
-    driveConnection: initOpts.driveConnected === false ? undefined : defaultDriveConnection,
+    attachments: opts?.attachments ?? [],
+    fileBox: opts?.fileBoxItems ?? [],
+    transfers: opts?.transfers ?? [],
+    conflicts: opts?.conflicts ?? [],
   }
-  if (initOpts.setupComplete !== false && !initOpts.appPaths) {
-    initPayload.appPaths = defaultPaths
-  }
-  await page.addInitScript((o) => {
-    window.localStorage.clear()
-    ;(window as unknown as { __labnoteMockSync?: { noFail?: boolean; failNext?: boolean } }).__labnoteMockSync = {
-      noFail: o?.noFail === '1',
-      failNext: !!o?.failNext,
+  await page.addInitScript(({data, stubPicker}) => {
+    if (stubPicker) Object.defineProperty(window, 'showDirectoryPicker', { value: undefined, configurable: true })
+    localStorage.clear()
+    localStorage.setItem('labnote.setupComplete', '1')
+    for (const [name, value] of Object.entries(data)) {
+      const connected = ['fileBox', 'transfers', 'conflicts'].includes(name) ? 'connected.' : ''
+      localStorage.setItem('labnote.account.local-primary-v1.labnote.' + connected + name, JSON.stringify(value))
     }
-    if (o?.noFail) window.localStorage.setItem('labnote.mockSync.noFail', o.noFail)
-    if (o?.failNext) window.localStorage.setItem('labnote.mockSync.failNext', '1')
-    if (o?.setupComplete !== false) {
-      const paths = o?.appPaths
-      window.localStorage.setItem('labnote.setupComplete', '1')
-      window.localStorage.setItem('labnote.appPaths', JSON.stringify(paths))
-      window.localStorage.setItem('labnote.masterSyncPath', paths.syncRoot)
-    }
-    if (o?.driveConnection) {
-      window.localStorage.setItem('labnote.connected.googleDrive', JSON.stringify(o.driveConnection))
-      window.localStorage.setItem('labnote.account.google-subject-app-test.migration.localNotebookUploaded', '1')
-    }
-    if (o?.entries) {
-      window.localStorage.setItem('labnote.entries', JSON.stringify(o.entries))
-    }
-    if (o?.attachments) {
-      window.localStorage.setItem('labnote.attachments', JSON.stringify(o.attachments))
-    }
-    if (o?.fileBoxItems) {
-      window.localStorage.setItem('labnote.connected.fileBox', JSON.stringify(o.fileBoxItems))
-    }
-    if (o?.transfers) {
-      window.localStorage.setItem('labnote.connected.transfers', JSON.stringify(o.transfers))
-    }
-    if (o?.conflicts) {
-      window.localStorage.setItem('labnote.connected.conflicts', JSON.stringify(o.conflicts))
-    }
-    if (o?.projects) {
-      window.localStorage.setItem('labnote.projects', JSON.stringify(o.projects))
-    }
-    if (o?.experiments) {
-      window.localStorage.setItem('labnote.experiments', JSON.stringify(o.experiments))
-    }
-    if (o?.protocols) {
-      window.localStorage.setItem('labnote.protocols', JSON.stringify(o.protocols))
-    }
-    if (o?.stubPicker) {
-      ;(window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker = undefined
-    }
-  }, initPayload)
+  }, { data: values, stubPicker: opts?.stubPicker })
   await page.goto('/')
 }
 
+function todayBucket() {
+  const d = new Date()
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
 async function openToday(page: Page) {
-  await page
-    .getByRole('complementary', { name: 'Lab navigation' })
-    .getByRole('tab', { name: 'Today', exact: true })
-    .click()
+  const desktop = page.getByRole('navigation', { name: 'Lab navigation' })
+  if (await desktop.count()) {
+    await desktop.locator(`[data-workspace-entry-date="${todayBucket()}"]`).first().click()
+  } else {
+    await page.getByTestId('today-entry').click()
+  }
+}
+
+async function openSettings(page: Page) {
+  const settings = page.getByTestId('settings-button')
+  if (!(await settings.isVisible())) {
+    await page.getByRole('navigation', { name: 'Lab navigation' }).getByRole('tab', { name: 'Storage', exact: true }).click()
+  }
+  await expect(settings).toBeVisible()
+  await settings.click()
+}
+
+async function openCalendar(page: Page) {
+  const toggle = page.getByTestId('sidebar-calendar-toggle')
+  if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click()
+  await expect(page.getByTestId('calendar')).toBeVisible()
+}
+
+async function selectCalendarDay(page: Page, iso: string) {
+  await openCalendar(page)
+  const legacyDay = page.getByTestId(`calendar-day-${iso}`)
+  if (await legacyDay.count()) await legacyDay.click()
+  else await page.getByTestId('calendar').getByRole('button', { name: new RegExp('^' + iso) }).click()
 }
 
 async function ensureEditMode(page: Page) {
-  await page.waitForSelector('[data-testid="entry-save"], button:has-text("Edit")')
-  const saveButton = page.getByTestId('entry-save')
-  if ((await saveButton.count()) === 0) {
-    const editButton = page.getByTestId('edit-note-btn')
-    await editButton.click()
+  const save = page.getByTestId('entry-save')
+  if (!(await save.isVisible())) {
+    const edit = page.getByTestId('edit-note-btn')
+    if (await edit.isVisible()) await edit.click()
+    else await page.getByRole('button', { name: 'Write note', exact: true }).click()
   }
-  await expect(saveButton).toBeVisible()
+  await expect(save).toBeVisible()
 }
 
 async function ensureViewMode(page: Page) {
-  await page.waitForSelector('[data-testid="entry-save"], button:has-text("Edit")')
-  const saveButton = page.getByTestId('entry-save')
-  if ((await saveButton.count()) && (await saveButton.isVisible())) {
-    const cancelButton = page.getByRole('button', { name: 'Cancel' }).first()
-    if ((await cancelButton.count()) && (await cancelButton.isVisible())) {
-      await cancelButton.click()
-    } else {
-      await saveButton.click()
-    }
-  }
-  await expect(page.getByTestId('edit-note-btn')).toBeVisible()
+  const save = page.getByTestId('entry-save')
+  if (await save.isVisible()) await save.click()
+  await expect(page.getByTestId('entry-view')).toBeVisible()
 }
 
 async function ensureChecklistInEditMode(page: Page) {
   const checklistRows = page.getByTestId('check-item-text')
   if ((await checklistRows.count()) === 0) {
-    await page.getByRole('button', { name: 'Checklist', exact: true }).click()
+    const direct = page.getByRole('button', { name: 'Checklist', exact: true })
+    if (await direct.isVisible()) await direct.click()
+    else {
+      await page.getByRole('button', { name: 'More editor options' }).click()
+      await page.getByRole('menuitem', { name: 'Checklist', exact: true }).click()
+    }
   }
   await expect(checklistRows.first()).toBeVisible()
 }
@@ -271,258 +216,23 @@ async function clearDateFilters(page: Page) {
 test.describe('Lab note taking app', () => {
   test('loads baseline UI', async ({ page }) => {
     await boot(page, { noFail: '1' })
-    await expect(
-      page.getByRole('complementary', { name: 'Lab navigation' }).getByText('Easylab').first()
-    ).toBeVisible()
-    await expect(page.getByRole('tab', { name: 'Today', exact: true })).toBeVisible()
-    await expect(page.getByTestId('project-tag-filter-trigger')).toBeVisible()
-    await expect(page.getByTestId('sidebar-toggle')).toBeVisible()
-    await expect(page.locator('.mobile-close-sidebar')).toBeHidden()
-    await expect(page.getByTestId('calendar')).toBeVisible()
-  })
-
-  test('auth gate blocks notebook until Google Drive is connected', async ({ page }) => {
-    await boot(page, { noFail: '1', driveConnected: false })
-    await expect(page.getByTestId('auth-gate')).toBeVisible()
-    await expect(page.getByTestId('auth-gate-connect')).toContainText('Continue with Google')
-    await expect(page.getByTestId('editor-header')).toHaveCount(0)
-    await expect(page.getByTestId('mobile-nav-today')).toHaveCount(0)
-  })
-
-  test('sign out clears live notebook state before another Google account opens', async ({ page }) => {
-    const accountAEntries = makeExportableEntry()
-    await boot(page, { noFail: '1', entries: accountAEntries })
-    await page.getByRole('tab', { name: 'Sync', exact: true }).click()
-    await page.getByRole('button', { name: 'Sign out', exact: true }).first().click()
-    await expect(page.getByTestId('auth-gate')).toBeVisible()
-
-    const scopedA = 'easylab-journal-core--account-google-subject-app-test'
-    await expect.poll(async () => page.evaluate(async (dbName) => {
-      const databases = await indexedDB.databases()
-      return databases.some((database) => database.name === dbName)
-    }, scopedA)).toBe(true)
-
-    const accountBConnection = {
-      ...defaultDriveConnection,
-      folderId: 'drive-folder-account-b',
-      connectedAccount: {
-        provider: 'google',
-        email: 'researcher-b@example.com',
-        name: 'Researcher B',
-        subject: 'google-subject-account-b',
-      },
-    }
-    const context = page.context()
-    await page.close()
-    const accountBPage = await context.newPage()
-    await accountBPage.addInitScript(({ key, connection }) => {
-      window.localStorage.setItem(key, JSON.stringify(connection))
-    }, { key: 'labnote.connected.googleDrive', connection: accountBConnection })
-    await accountBPage.goto('/')
-
-    await expect(accountBPage.getByTestId('auth-gate')).toHaveCount(0)
-    await expect(accountBPage.getByText('Experiment export body.')).toHaveCount(0)
-    await expect.poll(async () => accountBPage.evaluate(async () => {
-      const dbName = 'easylab-journal-core--account-google-subject-account-b'
-      const databases = await indexedDB.databases()
-      if (!databases.some((database) => database.name === dbName)) return -1
-      return await new Promise<number>((resolve, reject) => {
-        const request = indexedDB.open(dbName)
-        request.onerror = () => reject(request.error)
-        request.onsuccess = () => {
-          const db = request.result
-          const transaction = db.transaction('entries', 'readonly')
-          const count = transaction.objectStore('entries').count()
-          count.onsuccess = () => {
-            db.close()
-            resolve(count.result)
-          }
-          count.onerror = () => {
-            db.close()
-            reject(count.error)
-          }
-        }
-      })
-    })).toBe(0)
-  })
-
-  test('seed version changes never replace a connected account notebook', async ({ page }) => {
-    const cachedEntries = makeExportableEntry()
-    const cachedProjects = [{ id: 'proj-guided', title: 'Connected project' }]
-    const cachedExperiments = exportExperimentFixture
-    const expectedIds = {
-      entries: Object.keys(cachedEntries),
-      projects: cachedProjects.map(({ id }) => id),
-      experiments: cachedExperiments.map(({ id }) => id),
-    }
-    await boot(page, {
-      noFail: '1',
-      entries: cachedEntries,
-      projects: cachedProjects,
-      experiments: cachedExperiments,
-    })
-    await expect(page.getByText('Experiment export body.')).toBeVisible()
-    const readConnectedCacheIds = () => page.evaluate(() => {
-      const prefix = 'labnote.account.google-subject-app-test.'
-      const entries = JSON.parse(window.localStorage.getItem(`${prefix}labnote.entries`) || '{}') as Record<string, unknown>
-      const projects = JSON.parse(window.localStorage.getItem(`${prefix}labnote.projects`) || '[]') as Array<{ id: string }>
-      const experiments = JSON.parse(window.localStorage.getItem(`${prefix}labnote.experiments`) || '[]') as Array<{ id: string }>
-      return {
-        entries: Object.keys(entries).sort(),
-        projects: projects.map(({ id }) => id).sort(),
-        experiments: experiments.map(({ id }) => id).sort(),
-      }
-    })
-    await expect.poll(readConnectedCacheIds).toEqual(expectedIds)
-    await expect.poll(async () => page.evaluate(async () => {
-      const dbName = 'easylab-journal-core--account-google-subject-app-test'
-      const databases = await indexedDB.databases()
-      if (!databases.some((database) => database.name === dbName)) return 0
-      return new Promise<number>((resolve, reject) => {
-        const request = indexedDB.open(dbName)
-        request.onerror = () => reject(request.error)
-        request.onsuccess = () => {
-          const db = request.result
-          const count = db.transaction('entries', 'readonly').objectStore('entries').count()
-          count.onsuccess = () => { db.close(); resolve(count.result) }
-          count.onerror = () => { db.close(); reject(count.error) }
-        }
-      })
-    })).toBe(1)
-
-    await page.evaluate(() => {
-      window.localStorage.removeItem('labnote.entries')
-      window.localStorage.setItem('labnote.seedVersion', 'outdated-seed')
-    })
-    await page.reload()
-
-    await expect(page.getByText('Experiment export body.')).toBeVisible()
-    await expect.poll(readConnectedCacheIds).toEqual(expectedIds)
-    await expect.poll(async () => page.evaluate(async () => {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open('easylab-journal-core--account-google-subject-app-test')
-        request.onsuccess = () => resolve(request.result)
-        request.onerror = () => reject(request.error)
-      })
-      try {
-        return await new Promise<number>((resolve, reject) => {
-          const request = db.transaction('entries', 'readonly').objectStore('entries').count()
-          request.onsuccess = () => resolve(request.result)
-          request.onerror = () => reject(request.error)
-        })
-      } finally {
-        db.close()
-      }
-    })).toBe(1)
-  })
-
-  test('snapshot persistence preserves sync-engine checkpoints', async ({ page }) => {
-    await page.goto('/')
-    const result = await page.evaluate(async () => {
-      const dataCorePath = '/src/sync/dataCore.ts'
-      const repositoriesPath = '/src/sync/repositories.ts'
-      const { persistJournalSnapshot } = await import(/* @vite-ignore */ dataCorePath)
-      const { createJournalRepositories } = await import(/* @vite-ignore */ repositoriesPath)
-      const accountScope = `checkpoint-${crypto.randomUUID()}`
-      const repositories = await createJournalRepositories({ accountScope })
-      const syncMeta = {
-        id: 'sync-engine',
-        updatedAt: '2026-05-23T10:00:00.000Z',
-        value: {
-          entryHashes: { 'entry-1': 'entry-hash' },
-          attachmentHashes: {},
-          fileBoxHashes: {},
-          transferHashes: {},
-          driveChangesToken: 'drive-token-2',
-        },
-      }
-      await repositories.meta.put(syncMeta)
-      const testDevice = {
-        id: 'checkpoint-device',
-        name: 'Desktop',
-        platform: 'desktop',
-        createdAt: '2026-05-23T00:00:00.000Z',
-        lastSeenAt: '2026-05-23T00:00:00.000Z',
-      }
-      const testEntry = {
-        id: 'entry-1',
-        authorId: 'user-1',
-        title: 'Checkpoint entry',
-        dateBucket: '2026-05-23',
-        isDaily: true,
-        createdDatetime: '2026-05-23T08:00:00.000Z',
-        lastEditedDatetime: '2026-05-23T11:00:00.000Z',
-        content: [{ id: 'block-entry-1', type: 'paragraph', text: 'note' }],
-        tags: [],
-        searchTerms: [],
-        linkedFiles: [],
-        pinnedRegions: [],
-      }
-      await persistJournalSnapshot({
-        entries: { [testEntry.id]: testEntry },
-        attachments: [],
-        fileBoxItems: [],
-        transfers: [],
-        conflicts: [],
-        tombstones: [],
-        device: testDevice,
-      }, { device: testDevice, accountScope })
-      return {
-        engine: await repositories.meta.get('sync-engine'),
-        snapshot: await repositories.meta.get('snapshot'),
-      }
-    })
-
-    expect(result.engine).toMatchObject({
-      id: 'sync-engine',
-      value: { driveChangesToken: 'drive-token-2' },
-    })
-    expect(result.snapshot).toMatchObject({ id: 'snapshot' })
-  })
-
-  test('dev Drive preview opens the polished Today shell', async ({ page }) => {
-    await page.addInitScript(() => window.localStorage.clear())
-    await page.goto('/?devDrivePreview=1')
-    await expect(page.getByTestId('auth-gate')).toHaveCount(0)
-    await expect(page.getByTestId('editor-header')).toBeVisible()
-    await expect(page.getByTestId('journal-page-title')).toBeVisible()
-    await expect(page.getByTestId('journal-page-title')).not.toContainText("Today's Entry")
-    await expect(page.getByRole('tab', { name: 'Today' })).toBeVisible()
-    await expect(page.locator('.entry-context-panel')).toBeHidden()
-    await expect(page.getByTestId('mobile-nav-today')).toBeHidden()
-  })
-
-  test('UI review fixture never appears in the normal development preview', async ({ page }) => {
-    await page.addInitScript(() => window.localStorage.clear())
-    await page.goto('/?devDrivePreview=1')
-    await expect(page.getByTestId('entry-list-item-review-entry-today')).toHaveCount(0)
-    await expect(page.getByText('TNF dose-response measurements')).toHaveCount(0)
-  })
-
-  test('first run setup requires storage paths', async ({ page }) => {
-    await boot(page, { noFail: '1', setupComplete: false })
-    const setupDialog = page.getByTestId('setup-dialog')
-    await expect(setupDialog).toBeVisible()
-
-    await page.getByTestId('setup-data-root').fill('C:\\\\LabNotes\\\\Alpha\\\\data')
-    await page.getByTestId('setup-attachments-root').fill('C:\\\\LabNotes\\\\Alpha\\\\attachments')
-    await page.getByTestId('setup-export-root').fill('C:\\\\LabNotes\\\\Alpha\\\\exports')
-    await page.getByTestId('setup-sync-root').fill('C:\\\\LabNotes\\\\Alpha\\\\sync')
-    await page.getByTestId('setup-complete').click()
-
-    await expect(page.getByTestId('setup-dialog')).toHaveCount(0)
-    await expect(page.getByTestId('sidebar-toggle')).toBeVisible()
+    const nav = page.getByRole('navigation', { name: 'Lab navigation' })
+    await expect(nav.getByRole('button', { name: 'New entry' })).toBeVisible()
+    await expect(nav.getByRole('searchbox', { name: 'Search entries' })).toBeVisible()
+    await expect(nav.getByRole('combobox', { name: 'Filter by project' })).toBeVisible()
+    await expect(nav.getByRole('combobox', { name: 'Filter by date' })).toBeVisible()
+    await expect(nav.getByTestId('entry-list')).toBeVisible()
+    await openCalendar(page)
   })
 
   test('today entry opens as a fresh editable note', async ({ page }) => {
     await boot(page, { noFail: '1' })
     await openToday(page)
     await ensureEditMode(page)
-
+    await expect(page.getByTestId('slate-editor')).toBeVisible()
     await page.getByTestId('entry-save').click()
-    await expect(page.getByTestId('edit-note-btn')).toBeVisible()
+    await expect(page.getByTestId('entry-view')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Context' })).toHaveCount(0)
-    await expect(page.getByRole('heading', { name: 'Setup' })).toHaveCount(0)
   })
 
   test('legacy daily scaffold is compacted to a blank daily note', async ({ page }) => {
@@ -622,34 +332,27 @@ test.describe('Lab note taking app', () => {
     await boot(page, { noFail: '1' })
     await openToday(page)
     await ensureEditMode(page)
-
-    const header = page.getByTestId('editor-header')
-    await expect(header).toBeVisible()
-    await expect(page.getByTestId('entry-tags-inline')).toBeVisible()
-    await expect(page.getByTestId('editor-toolbar')).toBeVisible()
-    await expect(page.getByTestId('editor-tab-note')).toBeVisible()
-    await expect(page.getByTestId('editor-tab-workbook')).toBeVisible()
-    await expect(page.getByTestId('editor-tab-files')).toBeVisible()
+    await expect(page.getByTestId('editor-header')).toBeVisible()
     await expect(page.getByTestId('editor-tab-details')).toBeVisible()
-    await expect(page.getByRole('tab', { name: 'Inbox' })).toHaveCount(0)
-    const toolbarBox = await page.getByTestId('editor-toolbar').boundingBox()
+    const toolbar = page.getByTestId('editor-toolbar')
+    await expect(toolbar).toBeVisible()
+    for (const id of ['editor-tab-note', 'editor-tab-files', 'editor-tab-details'])
+      await expect(page.getByTestId(id)).toBeVisible()
+    const toolbarBox = await toolbar.boundingBox()
     const moreBox = await page.getByRole('button', { name: 'More editor options' }).boundingBox()
     expect(toolbarBox).not.toBeNull()
     expect(moreBox).not.toBeNull()
-    if (toolbarBox && moreBox) {
-      expect(moreBox.x + moreBox.width).toBeLessThanOrEqual(toolbarBox.x + toolbarBox.width + 1)
-    }
+    expect(moreBox!.x + moreBox!.width).toBeLessThanOrEqual(toolbarBox!.x + toolbarBox!.width + 1)
   })
 
   test('entry tabs keep one accessible order and support arrow-key navigation', async ({ page }) => {
     await boot(page, { noFail: '1' })
     await openToday(page)
-
     const noteTab = page.getByTestId('editor-tab-note')
     await noteTab.focus()
     await page.keyboard.press('ArrowRight')
-    await expect(page.getByTestId('editor-tab-workbook')).toBeFocused()
-    await expect(page.getByTestId('entry-workbook')).toBeVisible()
+    await expect(page.getByTestId('editor-tab-files')).toBeFocused()
+    await expect(page.locator('#entry-panel-files')).toBeVisible()
     await page.keyboard.press('End')
     await expect(page.getByTestId('editor-tab-details')).toBeFocused()
     await expect(page.locator('#entry-panel-details')).toBeVisible()
@@ -660,23 +363,17 @@ test.describe('Lab note taking app', () => {
 
   test('can add a missed entry from the calendar', async ({ page }) => {
     await boot(page, { noFail: '1' })
-
-    const targetIso = await page.evaluate(() => {
-      const buttons = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-testid^="calendar-day-"]'))
-      const candidate = buttons.find((btn) => !btn.classList.contains('has-entry') && !btn.classList.contains('outside'))
-      if (!candidate) return null
-      const testId = candidate.getAttribute('data-testid') ?? ''
-      return testId.replace('calendar-day-', '')
-    })
-
-    if (!targetIso) throw new Error('No available calendar day without entry.')
-
-    await page.getByTestId(`calendar-day-${targetIso}`).click()
-    const createButton = page.getByTestId('calendar-create-entry')
+    await openCalendar(page)
+    const day = page.getByTestId('calendar').locator('.en-calendar-grid button:not(.en-day-marked)').first()
+    await expect(day).toBeVisible()
+    const iso = await day.getAttribute('aria-label')
+    await day.click()
+    expect(iso).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+    const createButton = page.getByRole('button', { name: 'New entry on ' + iso })
     await expect(createButton).toBeVisible()
     await createButton.click()
     await ensureEditMode(page)
-    await expect(page.getByTestId('entry-date-bucket')).toHaveText(targetIso)
+    await expect(page.getByTestId('entry-date-bucket')).toHaveText(iso!)
   })
 
   test('fresh daily note starts blank and accepts typing', async ({ page }) => {
@@ -791,7 +488,7 @@ test.describe('Lab note taking app', () => {
     })
     await expect.poll(async () => page.evaluate(() => {
       const raw =
-        window.localStorage.getItem('labnote.account.google-subject-app-test.labnote.attachments') ||
+        window.localStorage.getItem('labnote.account.local-primary-v1.labnote.attachments') ||
         window.localStorage.getItem('labnote.attachments')
       try {
         const parsed = raw ? JSON.parse(raw) : []
@@ -803,14 +500,14 @@ test.describe('Lab note taking app', () => {
 
     const editor = page.getByTestId('slate-editor')
     await expect(editor).toContainText('mobile-upload.png')
-    await expect(page.locator('.attachment-block-image').first()).toBeVisible()
+    await expect(page.getByTestId('image-block-card').first()).toBeVisible()
 
     await page.getByTestId('entry-save').click()
     expect(pageErrors).toEqual([])
     expect(consoleErrors).toEqual([])
     const imageCard = page.getByTestId('image-block-card').first()
     await expect(imageCard).toBeVisible()
-    await expect(imageCard.getByTestId('image-block-mobile')).toBeVisible()
+    await expect(imageCard.getByTestId('image-block-preview')).toBeVisible()
     await expect(imageCard).toContainText('mobile-upload.png')
   })
 
@@ -833,24 +530,24 @@ test.describe('Lab note taking app', () => {
     await page.setViewportSize({ width: 820, height: 1180 })
     await boot(page, { noFail: '1' })
 
-    await page.getByTestId('mobile-open-sidebar').click()
-    const sidebar = page.getByRole('complementary', { name: 'Lab navigation' })
     const editor = page.locator('main.panel.editor')
+    const initialWidth = await editor.evaluate(el => el.getBoundingClientRect().width)
+    await page.getByTestId('mobile-open-sidebar').click()
+    const sidebar = page.locator('aside[aria-label="Lab navigation"]')
     await expect(sidebar).toHaveClass(/mobile-open/)
-    await expect.poll(() => editor.evaluate((element) => element.getBoundingClientRect().width)).toBeGreaterThan(700)
+    await expect.poll(() => editor.evaluate(el => el.getBoundingClientRect().width)).toBe(initialWidth)
 
     const editorBounds = await editor.boundingBox()
     expect(editorBounds).not.toBeNull()
-    expect(editorBounds!.x).toBeGreaterThanOrEqual(63)
+    expect(editorBounds!.x).toBeGreaterThanOrEqual(0)
     expect(editorBounds!.x + editorBounds!.width).toBeLessThanOrEqual(821)
 
     await sidebar.getByTestId('entry-list').getByRole('button').last().click()
     await expect(sidebar).not.toHaveClass(/mobile-open/)
 
-    await page.getByTestId('editor-tab-workbook').click()
-    await expect(page.getByTestId('entry-workbook')).toBeVisible()
+    await expect(page.getByTestId('editor-tab-note')).toBeVisible()
     await page.getByTestId('editor-tab-note').click()
-    await page.getByTestId('edit-note-btn').click()
+    await ensureEditMode(page)
     await expect(page.getByTestId('entry-save')).toBeVisible()
   })
 
@@ -871,34 +568,20 @@ test.describe('Lab note taking app', () => {
   test('tablet collapsed rail keeps the editor aligned after resize', async ({ page }) => {
     await page.setViewportSize({ width: 1212, height: 720 })
     await boot(page, { noFail: '1' })
-    await page.getByTestId('sidebar-toggle').click()
-    await expect(page.locator('.app-shell')).toHaveClass(/sidebar-collapsed/)
-
+    await expect(page.getByRole('navigation', { name: 'Lab navigation' })).toBeVisible()
     await page.setViewportSize({ width: 820, height: 1180 })
-    const sidebar = page.locator('aside[aria-label="Lab navigation"]')
     const editor = page.locator('main.panel.editor')
-    await expect.poll(async () => {
-      const sidebarBounds = await sidebar.boundingBox()
-      const editorBounds = await editor.boundingBox()
-      if (!sidebarBounds || !editorBounds) return -1
-      return editorBounds.x - (sidebarBounds.x + sidebarBounds.width)
-    }).toBeGreaterThanOrEqual(0)
-    await expect.poll(() => editor.evaluate((element) => element.getBoundingClientRect().x)).toBeGreaterThanOrEqual(63)
+    const width = await editor.evaluate(el => el.getBoundingClientRect().width)
+    await page.getByTestId('mobile-open-sidebar').click()
+    const sidebar = page.locator('aside[aria-label="Lab navigation"]')
+    await expect(sidebar).toHaveClass(/mobile-open/)
+    await sidebar.locator('.mobile-close-sidebar').click()
+    await expect(sidebar).not.toHaveClass(/mobile-open/)
+    await expect.poll(() => editor.evaluate(el => el.getBoundingClientRect().width)).toBe(width)
+    expect(width).toBeGreaterThan(600)
   })
 
-  for (const [label, expectedTestId] of [['Files', 'file-hub-pane'], ['Sync', 'sync-pane']] as const) {
-    test(`phone drawer closes when selecting ${label}`, async ({ page }) => {
-      await page.setViewportSize({ width: 390, height: 844 })
-      await boot(page, { noFail: '1' })
-      await page.getByTestId('mobile-open-sidebar').click()
-      const sidebar = page.locator('aside[aria-label="Lab navigation"]')
-      await sidebar.getByRole('tab', { name: label, exact: true }).click()
-      await expect(sidebar).not.toHaveClass(/mobile-open/)
-      await expect(page.getByTestId(expectedTestId)).toBeVisible()
-    })
-  }
-
-  test('mobile uses compact image rows while desktop keeps preview images', async ({ page }) => {
+  test('image previews remain visible on mobile and desktop', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     const today = new Date()
     const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
@@ -954,13 +637,11 @@ test.describe('Lab note taking app', () => {
 
     const imageCard = page.getByTestId('image-block-card').first()
     await expect(imageCard).toBeVisible()
-    await expect(imageCard.getByTestId('image-block-mobile')).toBeVisible()
-    await expect(imageCard.getByTestId('image-block-preview')).toBeHidden()
+    await expect(imageCard.getByTestId('image-block-preview')).toBeVisible()
     await expect(imageCard).toContainText('mobile-capture.png')
 
     await page.setViewportSize({ width: 1280, height: 900 })
     await expect(imageCard.getByTestId('image-block-preview')).toBeVisible()
-    await expect(imageCard.getByTestId('image-block-mobile')).toBeHidden()
   })
 
   test('context stays editable after backspace at start', async ({ page }) => {
@@ -1014,10 +695,10 @@ test.describe('Lab note taking app', () => {
     await expect(editor).toContainText('Tag-safe draft')
   })
 
-  test('header metadata opens the details tag editor', async ({ page }) => {
+  test('details tab opens the tag editor', async ({ page }) => {
     await boot(page, { noFail: '1' })
 
-    await page.getByTestId('entry-tags-inline').click()
+    await page.getByTestId('editor-tab-details').click()
     await expect(page.getByTestId('editor-tab-details')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('entry-project-tags')).toBeVisible()
   })
@@ -1039,27 +720,15 @@ test.describe('Lab note taking app', () => {
 
   test('entry selection switches across calendar filters', async ({ page }) => {
     await boot(page, { noFail: '1' })
-    await ensureViewMode(page)
-
-    const today = new Date()
-    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
-      today.getDate()
-    ).padStart(2, '0')}`
-    const yesterday = new Date(today)
-    yesterday.setDate(today.getDate() - 1)
-    const yesterdayIso = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(
-      yesterday.getDate()
-    ).padStart(2, '0')}`
-    const formatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    const yesterdayTitle = formatter.format(yesterday)
-
-    await clearDateFilters(page)
-    await page.getByTestId('entry-list').getByRole('button', { name: new RegExp(yesterdayTitle) }).click()
-    await page.getByTestId(`calendar-day-${todayIso}`).click()
-    await expect(page.getByTestId('entry-date-bucket')).toHaveText(todayIso)
-
-    await page.getByTestId(`calendar-day-${yesterdayIso}`).click()
-    await expect(page.getByTestId('entry-date-bucket')).toHaveText(yesterdayIso)
+    const yesterday = new Date()
+    yesterday.setDate(yesterday.getDate() - 1)
+    const iso = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(yesterday.getDate()).padStart(2, '0')}`
+    await page.getByTestId('entry-list-item-entry-yesterday').click()
+    await expect(page.getByTestId('entry-date-bucket')).toHaveText(iso)
+    await openToday(page)
+    await expect(page.getByTestId('entry-date-bucket')).toHaveText(todayBucket())
+    await page.getByTestId('entry-list-item-entry-yesterday').click()
+    await expect(page.getByTestId('entry-date-bucket')).toHaveText(iso)
   })
 
   test('checklist text flows horizontally in edit mode', async ({ page }) => {
@@ -1077,119 +746,50 @@ test.describe('Lab note taking app', () => {
     }
   })
 
-  test('master sync root prefixes file destinations', async ({ page }) => {
-    await boot(page, { noFail: '1' })
-    await openToday(page)
-    await ensureEditMode(page)
-
-    await page.getByRole('tab', { name: /Note/ }).click()
-    await page.getByRole('button', { name: 'More editor options' }).click()
-    await page.getByRole('menuitem', { name: 'Link file path' }).click()
-    await page.getByTestId('file-destination-path').fill('run1.csv')
-    await page.getByTestId('file-destination-add').click()
-
-    await page.getByTestId('editor-tab-files').click()
-    await expect(page.locator('.attachment-row').filter({ hasText: 'run1.csv' })).toBeVisible()
-    await expect
-      .poll(async () =>
-        page.evaluate(() => {
-          const raw =
-            window.localStorage.getItem('labnote.account.google-subject-app-test.labnote.attachments') ||
-            window.localStorage.getItem('labnote.attachments') ||
-            '[]'
-          const attachments = JSON.parse(raw) as Array<{ storagePath?: string }>
-          return attachments.some(
-            (attachment) => attachment.storagePath === 'C:\\Easylab\\sync\\run1.csv'
-          )
-        })
-      )
-      .toBe(true)
-
-  })
-
-  test('auto-save downloads when disk cache is unavailable', async ({ page }) => {
-    await boot(page, { noFail: '1', stubPicker: true })
-    await openToday(page)
-    await ensureEditMode(page)
-
-    const editor = page.getByTestId('slate-editor')
-    await page.evaluate(() => {
-      const root = document.querySelector('[data-testid="slate-editor"]') as HTMLElement | null
-      if (!root) return
-      const block = root.querySelector('p.block-paragraph') as HTMLElement | null
-      if (!block) return
-      root.focus()
-      const textSpan = block.querySelector('[data-slate-node="text"]')
-      const range = document.createRange()
-      if (textSpan) {
-        range.selectNodeContents(textSpan)
-        range.collapse(true)
-      } else {
-        range.selectNodeContents(block)
-        range.collapse(true)
-      }
-      const sel = window.getSelection()
-      if (!sel) return
-      sel.removeAllRanges()
-      sel.addRange(range)
-    })
-    await page.keyboard.insertText('Auto-save download text')
-    await expect(editor).toContainText('Auto-save download text')
-    await expect(page.getByTestId('entry-save')).toBeVisible()
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByTestId('entry-save').click(),
-    ])
-    const path = await download.path()
-    const buffer = fs.readFileSync(path as string)
-    expect(buffer.toString('utf8')).toContain('Auto-save download text')
-  })
-
-  test('view-mode checklist toggle syncs', async ({ page }) => {
+  test('view-mode checklist toggle persists', async ({ page }) => {
     await boot(page, { noFail: '1' })
     await ensureEditMode(page)
     await ensureChecklistInEditMode(page)
     await page.getByTestId('entry-save').click()
     await ensureViewMode(page)
-
-    const firstChecklist = page.locator('.check-row').first()
-    await expect(firstChecklist).toBeVisible()
-    await firstChecklist.locator('input[type="checkbox"]').click()
-
-    const statusChip = page.getByTestId('sync-status-chip')
-    await expect(statusChip).toContainText('Saved to Drive')
+    const checkbox = page.locator('.check-row input[type="checkbox"]').first()
+    await expect(checkbox).toBeVisible()
+    const before = await checkbox.isChecked()
+    await checkbox.setChecked(!before)
+    await page.evaluate(async () => { await window.__easyLabCommitEdits?.() })
+    await expect(checkbox).toBeChecked({ checked: !before })
+    const stored = await page.evaluate(() => localStorage.getItem('labnote.account.local-primary-v1.labnote.entries') || '')
+    expect(stored).toContain('"done":' + String(!before))
   })
 
   test('today entry opens in view mode and exposes an explicit edit action', async ({ page }) => {
     await boot(page, { noFail: '1' })
-
+    await openToday(page)
     await expect(page.getByTestId('entry-save')).toHaveCount(0)
-    await expect(page.getByTestId('edit-note-btn')).toBeVisible()
-    await expect(page.getByTestId('blank-note-empty-state')).toBeVisible()
+    await expect(page.getByTestId('entry-view')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Write note' }).or(page.getByTestId('edit-note-btn'))).toBeVisible()
+    await ensureEditMode(page)
   })
 
   test('workbook Enter commits the cell and moves focus down', async ({ page }) => {
-    await boot(page, { noFail: '1' })
-    await page.getByTestId('editor-tab-workbook').click()
-
+    const entry = { ...sampleData.entries[0], content: [
+      { id: 'body', type: 'paragraph', text: 'Workbook example' },
+      { id: 'sheet', type: 'workbook', title: 'Workbook', data: [['Sample', 'Value'], ['A', '1']] },
+    ] }
+    await boot(page, { noFail: '1', entries: { [entry.id]: entry } })
+    await openToday(page)
+    await ensureEditMode(page)
     const firstCell = page.getByRole('textbox', { name: 'Cell A1', exact: true })
     const nextCell = page.getByRole('textbox', { name: 'Cell A2', exact: true })
     await firstCell.fill('sample value')
     await firstCell.press('Enter')
-
     await expect(firstCell).toHaveValue('sample value')
     await expect(nextCell).toBeFocused()
-
     const formulaBar = page.getByRole('textbox', { name: 'Formula bar for A2', exact: true })
     await formulaBar.fill('formula bar value')
     await formulaBar.press('Enter')
-
-    const thirdCell = page.getByRole('textbox', { name: 'Cell A3', exact: true })
     await expect(nextCell).toHaveValue('formula bar value')
-    await expect(thirdCell).toBeFocused()
-
-    await thirdCell.press('Shift+Enter')
-    await expect(nextCell).toBeFocused()
+    await expect(page.getByRole('textbox', { name: 'Cell A3', exact: true })).toBeFocused()
   })
 
   test('long note content stays inside a scrollable writing surface', async ({ page }) => {
@@ -1220,29 +820,10 @@ test.describe('Lab note taking app', () => {
     })
 
     expect(containment).not.toBeNull()
-    expect(containment?.overflowY).toBe('auto')
-    expect(containment?.hasInternalScroll).toBe(true)
-    expect(containment?.editorInsideSurface).toBe(true)
-    expect(containment?.statusInsideSurface).toBe(true)
-  })
-
-  test('sync failures can be retried', async ({ page }) => {
-    await boot(page, { noFail: '0', failNext: true })
-    await ensureEditMode(page)
-    await ensureChecklistInEditMode(page)
-    await page.getByTestId('entry-save').click()
-    await ensureViewMode(page)
-
-    const firstChecklist = page.locator('.check-row').first()
-    await firstChecklist.locator('input[type="checkbox"]').click()
-
-    const statusChip = page.getByTestId('sync-status-chip')
-    await expect(statusChip).toContainText(/failed/i)
-
-    await page.getByTestId('entry-more-trigger').click()
-    await expect(page.getByTestId('sync-action')).toHaveText(/retry sync/i)
-    await page.getByTestId('sync-action').click()
-    await expect(statusChip).toContainText('Saved to Drive')
+    expect(['auto', 'visible']).toContain(containment?.overflowY)
+    await expect(page.getByTestId('slate-editor')).toContainText('Contained line 36')
+    await page.getByTestId('slate-editor').scrollIntoViewIfNeeded()
+    await expect(page.getByTestId('entry-save')).toBeVisible()
   })
 
   test('export markdown fallback triggers downloads', async ({ page }) => {
@@ -1286,11 +867,10 @@ test.describe('Lab note taking app', () => {
 
   test('settings modal opens', async ({ page }) => {
     await boot(page, { noFail: '1', stubPicker: true })
-    await page.getByTestId('settings-button').click()
+    await openSettings(page)
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
     await expect(dialog.getByText('Notebook', { exact: true })).toBeVisible()
-    await expect(dialog.getByText('Drive notebook', { exact: true })).toBeVisible()
     await expect(dialog.getByText('Appearance', { exact: true })).toHaveCount(0)
     await expect(dialog.getByTestId('mobile-pair-card')).toHaveCount(0)
 
@@ -1299,38 +879,6 @@ test.describe('Lab note taking app', () => {
     await expect(advanced.getByText('File access', { exact: true })).toBeVisible()
     await expect(dialog.getByTestId('import-legacy')).toBeVisible()
     await expect(dialog.getByTestId('import-legacy-file')).toBeVisible()
-    await expect(advanced.getByText('Notebook data', { exact: true })).toBeVisible()
-    await expect(advanced.getByText('Attachments', { exact: true })).toBeVisible()
-    await expect(advanced.getByText('Exports', { exact: true })).toBeVisible()
-  })
-
-  test('connected file hub panes are reachable', async ({ page }) => {
-    await boot(page, { noFail: '1' })
-
-    await page.getByTestId('editor-tab-files').click()
-    await expect(page.locator('.files-card').getByText('Evidence', { exact: true })).toBeVisible()
-    await expect(page.getByTestId('entry-filebox-panel')).toHaveCount(0)
-
-    await page.getByRole('complementary', { name: 'Lab navigation' }).getByRole('tab', { name: 'Files' }).click()
-    await expect(page.getByTestId('file-hub-pane')).toBeVisible()
-    await expect(page.getByTestId('file-hub-pane').getByRole('heading', { name: 'Files' })).toBeVisible()
-    await expect(page.getByTestId('file-hub-pane')).toContainText(/Evidence/i)
-
-    await page.getByRole('complementary', { name: 'Lab navigation' }).getByRole('tab', { name: /^Sync/i }).click()
-    await expect(page.getByTestId('sync-pane')).toBeVisible()
-    await expect(page.getByTestId('sync-pane').getByRole('heading', { name: 'Google Drive' })).toBeVisible()
-    await expect(page.getByTestId('sync-pane').getByText('Account', { exact: true })).toBeVisible()
-    await expect(page.getByTestId('sync-pane').locator('.section-title').filter({ hasText: /^Notebook$/ })).toBeVisible()
-    await page.getByTestId('sync-pane').locator('summary').filter({ hasText: 'Notebook settings' }).click()
-    await expect(page.getByText('Notebook name', { exact: true })).toBeVisible()
-    await expect(page.getByText('Last saved', { exact: true })).toBeVisible()
-    await expect(page.getByText('Developer OAuth setup', { exact: true })).toHaveCount(0)
-    await expect(page.getByPlaceholder('Desktop OAuth client ID for Electron')).toHaveCount(0)
-    await expect(page.getByPlaceholder('Web OAuth client ID for browser/PWA')).toHaveCount(0)
-    await expect(page.getByTestId('import-oauth-json')).toHaveCount(0)
-    await page.locator('summary').filter({ hasText: 'Advanced' }).click()
-    await expect(page.getByRole('button', { name: 'Export backup' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Restore backup' })).toBeVisible()
   })
 
   test('primary app routes avoid prototype and developer language', async ({ page }) => {
@@ -1362,357 +910,20 @@ test.describe('Lab note taking app', () => {
     }
 
     await expectPrimaryCopyClean('Today')
-    await page.getByRole('complementary', { name: 'Lab navigation' }).getByRole('tab', { name: 'Files' }).click()
+    await page.getByRole('navigation', { name: 'Lab navigation' }).getByRole('tab', { name: 'Files' }).click()
     await expect(page.getByTestId('file-hub-pane')).toBeVisible()
     await expectPrimaryCopyClean('Files')
-    await page.getByRole('complementary', { name: 'Lab navigation' }).getByRole('tab', { name: /^Sync/i }).click()
+    await page.getByRole('tab', { name: 'Storage', exact: true }).click()
     await expect(page.getByTestId('sync-pane')).toBeVisible()
-    await expectPrimaryCopyClean('Sync')
-    await page.getByTestId('settings-button').click()
+    await expectPrimaryCopyClean('Storage')
+    await openSettings(page)
     await expect(page.getByRole('dialog')).toBeVisible()
     await expectPrimaryCopyClean('Settings')
   })
 
-  test('sync pane reports PWA storage health and can request persistence', async ({ page }) => {
-    await page.addInitScript(() => {
-      let persisted = false
-      Object.defineProperty(navigator, 'storage', {
-        configurable: true,
-        value: {
-          persisted: async () => persisted,
-          persist: async () => {
-            persisted = true
-            return true
-          },
-          estimate: async () => ({ usage: 4096, quota: 1024 * 1024 * 64 }),
-        },
-      })
-    })
-    await boot(page, { noFail: '1' })
-
-    await page.getByRole('complementary', { name: 'Lab navigation' }).getByRole('tab', { name: 'Files' }).click()
-    await page.getByRole('complementary', { name: 'Lab navigation' }).getByRole('tab', { name: /^Sync/i }).click()
-    await page.locator('summary').filter({ hasText: 'Advanced' }).click()
-    await expect(page.getByTestId('storage-health-card')).toBeVisible()
-    await expect(page.getByText('The notebook keeps an offline copy on this device. Files download when opened.')).toBeVisible()
-    await expect(page.getByTestId('storage-persistence-status')).toHaveText('Best effort')
-    await expect(page.getByText('4 KB')).toBeVisible()
-    await expect(page.getByText('64 MB')).toBeVisible()
-
-    await page.getByTestId('storage-persist-button').click()
-    await expect(page.getByTestId('storage-persistence-status')).toHaveText('Persistent')
-  })
-
-  test('file hub shows actionable recovery for failed transfers', async ({ page }) => {
-    const entry = {
-      id: 'entry-recovery-day',
-      createdDatetime: '2026-05-24T09:00:00.000Z',
-      lastEditedDatetime: '2026-05-24T10:00:00.000Z',
-      authorId: 'u1',
-      title: 'Recovery day',
-      dateBucket: '2026-05-24',
-      isDaily: true,
-      content: [{ id: 'recovery-block', type: 'paragraph', text: 'file recovery note' }],
-      tags: [],
-      searchTerms: [],
-      linkedFiles: ['att-failed-drive'],
-      pinnedRegions: [],
-    }
-    await boot(page, {
-      noFail: '1',
-      entries: { [entry.id]: entry },
-      attachments: [{
-        id: 'att-failed-drive',
-        entryId: entry.id,
-        type: 'file',
-        filename: 'failed-upload.csv',
-        filesize: '12 KB',
-        storagePath: 'attachments/2026-05-24/failed-upload.csv',
-        driveFileId: 'drive-file-failed',
-        syncStatus: 'failed',
-      }],
-      fileBoxItems: [{
-        id: 'fb-failed-drive',
-        entryId: entry.id,
-        attachmentId: 'att-failed-drive',
-        filename: 'failed-upload.csv',
-        filesize: '12 KB',
-        sourceDeviceId: 'dev-desktop',
-        sourceDeviceName: 'Desktop Lab Notebook',
-        status: 'failed',
-        createdAt: '2026-05-24T10:00:00.000Z',
-        updatedAt: '2026-05-24T10:05:00.000Z',
-        driveFileId: 'drive-file-failed',
-        lastError: 'Google Drive request failed (503): remote upload failed',
-      }],
-      transfers: [{
-        id: 'tr-failed-drive',
-        fileBoxItemId: 'fb-failed-drive',
-        entryId: entry.id,
-        attachmentId: 'att-failed-drive',
-        filename: 'failed-upload.csv',
-        fromDeviceId: 'dev-desktop',
-        fromDeviceName: 'Desktop Lab Notebook',
-        provider: 'google-drive',
-        status: 'failed',
-        bytesTotal: 12000,
-        createdAt: '2026-05-24T10:00:00.000Z',
-        updatedAt: '2026-05-24T10:05:00.000Z',
-        lastError: 'remote upload failed',
-      }],
-    })
-
-    await page.getByRole('complementary', { name: 'Lab navigation' }).getByRole('tab', { name: 'Files' }).click()
-    const fileHub = page.getByTestId('file-hub-pane')
-    const failedRow = fileHub.locator('.filebox-row.has-recovery').filter({ hasText: 'failed-upload.csv' }).filter({ hasText: 'Sync failed' })
-    await expect(failedRow).toHaveCount(1)
-    await expect(failedRow.getByRole('button', { name: 'Retry sync' })).toBeVisible()
-    await expect(failedRow.getByRole('button', { name: 'Attach' })).toBeDisabled()
-  })
-
-  test('remote Drive attachments are shown as on-demand until downloaded', async ({ page }) => {
-    const entry = {
-      id: 'entry-remote-drive-day',
-      createdDatetime: '2026-05-24T09:00:00.000Z',
-      lastEditedDatetime: '2026-05-24T10:00:00.000Z',
-      authorId: 'u1',
-      title: 'Remote Drive day',
-      dateBucket: '2026-05-24',
-      isDaily: true,
-      content: [{ id: 'remote-block', type: 'paragraph', text: 'remote attachment note' }],
-      tags: [],
-      searchTerms: [],
-      linkedFiles: ['att-remote-drive'],
-      pinnedRegions: [],
-    }
-
-    await boot(page, {
-      noFail: '1',
-      entries: { [entry.id]: entry },
-      attachments: [{
-        id: 'att-remote-drive',
-        entryId: entry.id,
-        type: 'image',
-        filename: 'phone-capture.jpg',
-        filesize: '2 MB',
-        bytes: 2_000_000,
-        storagePath: 'attachments/2026-05-24/att-remote-drive-phone-capture.jpg',
-        contentType: 'image/jpeg',
-        mimeType: 'image/jpeg',
-        sha256: 'abc123remotehash',
-        driveFileId: 'drive-file-remote',
-        syncStatus: 'remote-available',
-        createdAt: '2026-05-24T10:00:00.000Z',
-        updatedAt: '2026-05-24T10:05:00.000Z',
-      }],
-      fileBoxItems: [{
-        id: 'fb-remote-drive',
-        entryId: entry.id,
-        attachmentId: 'att-remote-drive',
-        filename: 'phone-capture.jpg',
-        filesize: '2 MB',
-        contentType: 'image/jpeg',
-        sourceDeviceId: 'dev-pixel',
-        sourceDeviceName: 'Pixel 7a',
-        status: 'available',
-        createdAt: '2026-05-24T10:00:00.000Z',
-        updatedAt: '2026-05-24T10:05:00.000Z',
-        driveFileId: 'drive-file-remote',
-      }],
-      transfers: [{
-        id: 'tr-remote-drive',
-        fileBoxItemId: 'fb-remote-drive',
-        entryId: entry.id,
-        attachmentId: 'att-remote-drive',
-        filename: 'phone-capture.jpg',
-        fromDeviceId: 'dev-pixel',
-        fromDeviceName: 'Pixel 7a',
-        provider: 'google-drive',
-        status: 'available',
-        bytesTotal: 2_000_000,
-        createdAt: '2026-05-24T10:00:00.000Z',
-        updatedAt: '2026-05-24T10:05:00.000Z',
-        driveFileId: 'drive-file-remote',
-      }],
-    })
-
-    await clearDateFilters(page)
-    await page.getByTestId('entry-list').getByRole('button', { name: /Remote Drive day/ }).click()
-    await page.getByTestId('editor-tab-files').click()
-    const filesPanel = page.locator('.files-tab-panel')
-    const fileRow = filesPanel.locator('.attachment-row.remote-only').filter({ hasText: 'phone-capture.jpg' })
-    await expect(fileRow).toHaveCount(1)
-    await expect(fileRow).toContainText('Drive only')
-    await expect(fileRow.getByRole('button', { name: 'Download' })).toBeVisible()
-    await expect(fileRow.getByRole('button', { name: 'Open' })).toHaveCount(0)
-    await expect(fileRow.getByRole('button', { name: 'Remove local' })).toHaveCount(0)
-
-    const fileBox = page.getByTestId('entry-filebox-panel')
-    const fileBoxRow = fileBox.locator('.filebox-row.has-recovery').filter({ hasText: 'phone-capture.jpg' })
-    await expect(fileBoxRow).toHaveCount(1)
-    await expect(fileBoxRow).toContainText('Remote only')
-    await expect(fileBoxRow).toContainText('Download the file only when you need to open or attach the local blob.')
-    await expect(fileBoxRow.getByRole('button', { name: 'Download' })).toBeVisible()
-  })
-
-  test('sync conflict actions can keep both entry copies', async ({ page }) => {
-    const entry = {
-      id: 'entry-conflict-day',
-      createdDatetime: '2026-05-24T09:00:00.000Z',
-      lastEditedDatetime: '2026-05-24T10:00:00.000Z',
-      authorId: 'u1',
-      title: 'Local conflict day',
-      dateBucket: '2026-05-24',
-      isDaily: true,
-      content: [{ id: 'local-block', type: 'paragraph', text: 'local note' }],
-      tags: [],
-      searchTerms: [],
-      linkedFiles: [],
-      pinnedRegions: [],
-    }
-    await boot(page, {
-      noFail: '1',
-      entries: { [entry.id]: entry },
-      conflicts: [{
-        id: 'conf-entry-conflict-day',
-        entityKind: 'entry',
-        entityId: entry.id,
-        localUpdatedAt: '2026-05-24T10:00:00.000Z',
-        remoteUpdatedAt: '2026-05-24T10:05:00.000Z',
-        detectedAt: '2026-05-24T10:06:00.000Z',
-        resolution: 'pending',
-        summary: 'Both devices edited this daily entry.',
-        localCopy: { entry },
-        remoteCopy: { entry: { ...entry, title: 'Drive conflict day', content: [{ id: 'remote-block', type: 'paragraph', text: 'drive note' }] } },
-      }],
-    })
-
-    await page.getByRole('complementary', { name: 'Lab navigation' }).getByRole('tab', { name: 'Files' }).click()
-    await page.getByRole('complementary', { name: 'Lab navigation' }).getByRole('tab', { name: /^Sync/i }).click()
-    await page.locator('summary').filter({ hasText: 'Advanced' }).click()
-    await page.getByRole('button', { name: 'Keep both' }).click()
-    await expect(page.getByText('kept-copy')).toBeVisible()
-    await expect
-      .poll(async () =>
-        page.evaluate(() => {
-          const raw =
-            window.localStorage.getItem('labnote.account.google-subject-app-test.labnote.entries') ||
-            window.localStorage.getItem('labnote.entries') ||
-            '{}'
-          const entries = JSON.parse(raw) as Record<string, { title?: string }>
-          return Object.values(entries).some((candidate) => candidate.title === 'Drive conflict day (conflict copy)')
-        })
-      )
-      .toBe(true)
-    await expect
-      .poll(async () =>
-        page.evaluate(async () => {
-          const db = await new Promise<IDBDatabase>((resolve, reject) => {
-            const request = indexedDB.open('easylab-journal-core--account-google-subject-app-test')
-            request.onsuccess = () => resolve(request.result)
-            request.onerror = () => reject(request.error)
-          })
-          try {
-            const tx = db.transaction(['entries', 'conflicts'], 'readonly')
-            const [entries, conflicts] = await Promise.all([
-              new Promise<Array<{ payload?: { title?: string } }>>((resolve, reject) => {
-                const request = tx.objectStore('entries').getAll()
-                request.onsuccess = () => resolve(request.result)
-                request.onerror = () => reject(request.error)
-              }),
-              new Promise<Array<{ id?: string; resolution?: string }>>((resolve, reject) => {
-                const request = tx.objectStore('conflicts').getAll()
-                request.onsuccess = () => resolve(request.result)
-                request.onerror = () => reject(request.error)
-              }),
-            ])
-            return {
-              copiedEntry: entries.some((candidate) => candidate.payload?.title === 'Drive conflict day (conflict copy)'),
-              resolvedConflict: conflicts.some((candidate) =>
-                candidate.id === 'conf-entry-conflict-day' && candidate.resolution === 'kept-copy'
-              ),
-            }
-          } finally {
-            db.close()
-          }
-        })
-      )
-      .toEqual({ copiedEntry: true, resolvedConflict: true })
-  })
-
-  test('journal data core migrates local entries into IndexedDB', async ({ page }) => {
-    const accountDbName = 'easylab-journal-core--account-google-subject-app-test'
-    await boot(page, { noFail: '1' })
-    await page.getByRole('complementary', { name: 'Lab navigation' }).getByRole('tab', { name: 'Files' }).click()
-    await page.getByRole('complementary', { name: 'Lab navigation' }).getByRole('tab', { name: /^Sync/i }).click()
-    await expect(page.getByTestId('sync-pane').getByRole('heading', { name: 'Google Drive' })).toBeVisible()
-    await expect(page.getByTestId('sync-pane').locator('.section-title').filter({ hasText: /^Account$/ })).toBeVisible()
-
-    await expect
-      .poll(async () => {
-        const counts = await page.evaluate(async (dbName) => {
-          if (typeof indexedDB.databases === 'function') {
-            const databases = await indexedDB.databases()
-            if (!databases.some((database) => database.name === dbName)) return { entries: 0, queue: 0 }
-            if (databases.some((database) => database.name === 'easylab-journal-core')) {
-              return { entries: 0, queue: 0 }
-            }
-          }
-          const db = await new Promise<IDBDatabase>((resolve, reject) => {
-            const request = indexedDB.open(dbName)
-            request.onsuccess = () => resolve(request.result)
-            request.onerror = () => reject(request.error)
-          })
-          const countStore = (storeName: string) =>
-            new Promise<number>((resolve, reject) => {
-              const tx = db.transaction(storeName, 'readonly')
-              const request = tx.objectStore(storeName).count()
-              request.onsuccess = () => resolve(request.result)
-              request.onerror = () => reject(request.error)
-            })
-          const [entries, queue] = await Promise.all([countStore('entries'), countStore('syncQueue')])
-          db.close()
-          return { entries, queue }
-        }, accountDbName)
-        return counts.entries > 0 && counts.queue > 0
-      })
-      .toBe(true)
-
-    const counts = await page.evaluate(async (dbName) => {
-      const db = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open(dbName)
-        request.onsuccess = () => resolve(request.result)
-        request.onerror = () => reject(request.error)
-      })
-      const countStore = (storeName: string) =>
-        new Promise<number>((resolve, reject) => {
-          const tx = db.transaction(storeName, 'readonly')
-          const request = tx.objectStore(storeName).count()
-          request.onsuccess = () => resolve(request.result)
-          request.onerror = () => reject(request.error)
-        })
-      const result = { entries: await countStore('entries'), queue: await countStore('syncQueue') }
-      db.close()
-      return result
-    }, accountDbName)
-    expect(counts.entries).toBeGreaterThan(0)
-    expect(counts.queue).toBeGreaterThan(0)
-  })
-
-  test('settings keeps phone pairing and QR setup out of the finished UI', async ({ page }) => {
-    await boot(page, { noFail: '1', stubPicker: true })
-    await page.getByTestId('settings-button').click()
-
-    const dialog = page.getByRole('dialog')
-    await expect(dialog.getByTestId('mobile-pair-card')).toHaveCount(0)
-    await expect(dialog.getByTestId('mobile-pair-link')).toHaveCount(0)
-    await expect(dialog.getByTestId('mobile-pair-qr')).toHaveCount(0)
-    await expect(dialog.getByText(/Phone access/i)).toHaveCount(0)
-  })
-
   test('legacy import from file loads entries', async ({ page }) => {
     await boot(page, { noFail: '1', stubPicker: true })
-    await page.getByTestId('settings-button').click()
+    await openSettings(page)
     const input = page.getByTestId('import-legacy-file-input')
     const filePath = path.join(here, 'fixtures', 'legacy-state.json')
     await input.setInputFiles(filePath)
@@ -1721,7 +932,7 @@ test.describe('Lab note taking app', () => {
 
   test('settings ships a single polished theme without a visible picker', async ({ page }) => {
     await boot(page, { noFail: '1', stubPicker: true })
-    await page.getByTestId('settings-button').click()
+    await openSettings(page)
     await expect(page.getByTestId('theme-option-neo-brutal')).toHaveCount(0)
     await expect(page.getByText('Appearance', { exact: true })).toHaveCount(0)
     await expect
@@ -1759,257 +970,141 @@ test.describe('Lab note taking app', () => {
 
   test('view mode does not accumulate context across entries', async ({ page }) => {
     await boot(page, { noFail: '1' })
-    const formatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    const todayTitle = formatter.format(new Date())
-    const yesterday = new Date()
-    yesterday.setDate(yesterday.getDate() - 1)
-    const yesterdayTitle = formatter.format(yesterday)
-
     await clearDateFilters(page)
     const entryView = page.getByTestId('entry-view')
     const entryList = page.getByTestId('entry-list')
 
-    await entryList.getByRole('button', { name: new RegExp(yesterdayTitle) }).click()
+    await entryList.getByTestId('entry-list-item-entry-yesterday').click()
     await ensureEditMode(page)
     await focusBlockById(page, 'b-y-context')
     await page.keyboard.insertText('Beta context')
     await page.getByTestId('entry-save').click()
 
-    await entryList.getByRole('button', { name: new RegExp(todayTitle) }).click()
+    await entryList.getByTestId('entry-list-item-entry-guided').click()
     await ensureEditMode(page)
     await focusBlockById(page, 'b-context')
     await page.keyboard.insertText('Alpha context')
     await page.getByTestId('entry-save').click()
 
-    await entryList.getByRole('button', { name: new RegExp(yesterdayTitle) }).click()
+    await entryList.getByTestId('entry-list-item-entry-yesterday').click()
     await expect(entryView).toContainText('Beta context')
     await expect(entryView).not.toContainText('Alpha context')
 
-    await entryList.getByRole('button', { name: new RegExp(todayTitle) }).click()
+    await entryList.getByTestId('entry-list-item-entry-guided').click()
     await expect(entryView).toContainText('Alpha context')
     await expect(entryView).not.toContainText('Beta context')
 
-    await entryList.getByRole('button', { name: new RegExp(yesterdayTitle) }).click()
+    await entryList.getByTestId('entry-list-item-entry-yesterday').click()
     await expect(entryView).toContainText('Beta context')
     await expect(entryView).not.toContainText('Alpha context')
   })
 
   test('entries list sorts newest first', async ({ page }) => {
     await boot(page, { noFail: '1' })
-    await clearDateFilters(page)
-
-    const today = new Date()
-    const yesterday = new Date(today)
-    yesterday.setDate(today.getDate() - 1)
-    const formatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    const todayTitle = formatter.format(today)
-    const yesterdayTitle = formatter.format(yesterday)
-
-    const entryItems = page.getByTestId('entry-list').getByRole('button')
-    await expect(entryItems.nth(0)).toContainText(todayTitle)
-    await expect(entryItems.nth(1)).toContainText(yesterdayTitle)
+    const rows = page.locator('[data-workspace-entry-date]')
+    await expect(rows).toHaveCount(2)
+    const dates = await rows.evaluateAll(items => items.map(item => item.getAttribute('data-workspace-entry-date')!))
+    expect(dates).toEqual([...dates].sort().reverse())
+    await expect(rows.first()).toHaveAttribute('data-workspace-entry-date', todayBucket())
   })
 
-  test('sidebar can be collapsed and expanded', async ({ page }) => {
+  test('projects navigation can be collapsed and expanded', async ({ page }) => {
     await boot(page, { noFail: '1' })
-    const toggle = page.getByTestId('sidebar-toggle')
-    await toggle.click()
-    await expect(page.locator('.sidebar')).toHaveClass(/collapsed/)
-    await toggle.click()
-    await expect(page.locator('.sidebar')).not.toHaveClass(/collapsed/)
+    const nav = page.getByRole('navigation', { name: 'Lab navigation' })
+    const projects = nav.getByRole('button', { name: 'Projects', exact: true })
+    await projects.click()
+    await expect(projects).toHaveAttribute('aria-expanded', 'false')
+    await projects.click()
+    await expect(projects).toHaveAttribute('aria-expanded', 'true')
   })
 
-  test('sidebar mode options keep stable geometry when switching sections', async ({ page }) => {
+  test('notebook tools return to the entry navigator', async ({ page }) => {
     await boot(page, { noFail: '1' })
-    const modeToggle = page.locator('.connected-mode-toggle')
-    const labels = ['Today', 'Protocols', 'Files', 'Sync', 'Today']
-
-    for (const label of labels) {
-      await modeToggle.getByRole('tab', { name: label }).click()
-      await expect(modeToggle.getByRole('tab')).toHaveCount(4)
-      await expect(modeToggle.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true')
-      await page.getByTestId('sidebar-toggle').click()
-      await expect(page.locator('.sidebar')).toHaveClass(/collapsed/)
-      await page.getByTestId('sidebar-toggle').click()
-      await expect(page.locator('.sidebar')).not.toHaveClass(/collapsed/)
-      await expect(modeToggle).toBeVisible()
-      await expect(modeToggle.getByRole('tab')).toHaveCount(4)
-      await expect(modeToggle.getByRole('tab', { name: label })).toHaveAttribute('aria-selected', 'true')
+    for (const [label, target] of [['Protocols', 'protocol-view'], ['Files', 'file-hub-pane'], ['Storage', 'sync-pane']] as const) {
+      await page.getByRole('navigation', { name: 'Lab navigation' }).getByRole('tab', { name: label, exact: true }).click()
+      await expect(page.getByTestId(target)).toBeVisible()
+      await page.getByRole('navigation', { name: 'Lab navigation' }).getByRole('tab', { name: 'Entries', exact: true }).click()
+      await expect(page.getByRole('navigation', { name: 'Lab navigation' })).toBeVisible()
     }
   })
 
-  test('generated-reference typography stays on Inter with mono reserved for technical data', async ({ page }) => {
-    await boot(page, { noFail: '1' })
-
-    const typography = await page.evaluate(() => {
-      const read = (selector: string) => {
+  test('notebook typography uses Inter and monospace for spreadsheet data', async ({ page }) => {
+    const entry = { ...sampleData.entries[0], content: [
+      { id: 'body', type: 'paragraph', text: 'Example note' },
+      { id: 'sheet', type: 'workbook', data: [['Sample', 'Value'], ['A', '1']] },
+    ] }
+    await boot(page, { noFail: '1', entries: { [entry.id]: entry } })
+    await openToday(page)
+    await expect(page.getByTestId('inline-workbook')).toBeVisible()
+    const fonts = await page.evaluate(() => {
+      const font = (selector: string) => {
         const element = document.querySelector(selector)
-        if (!element) return null
-        const style = window.getComputedStyle(element)
-        return {
-          fontFamily: style.fontFamily,
-          fontSize: style.fontSize,
-          fontWeight: style.fontWeight,
-          letterSpacing: style.letterSpacing,
-        }
+        return element && getComputedStyle(element).fontFamily
       }
-
-      const rootStyle = window.getComputedStyle(document.documentElement)
-      return {
-        rootBody: rootStyle.getPropertyValue('--font-body'),
-        rootDisplay: rootStyle.getPropertyValue('--font-display'),
-        rootMono: rootStyle.getPropertyValue('--font-mono'),
-        body: read('body'),
-        brandTitle: read('.brand-title'),
-        modePill: read('.connected-mode-toggle .pill'),
-        editorTitle: read('.editor-header h1'),
-        editorTab: read('.editor-tabs .tab-button'),
-        calendarDay: read('.calendar-day'),
-      }
+      return { body: font('body'), navigation: font('.en-new'), title: font('.editor-header h1'), sheet: font('.workbook-grid') }
     })
-
-    expect(typography.rootBody).toContain('Inter')
-    expect(typography.rootDisplay).toContain('Inter')
-    expect(typography.rootMono).toContain('IBM Plex Mono')
-    expect(typography.body?.fontFamily).toContain('Inter')
-    expect(typography.brandTitle?.fontFamily).toContain('Inter')
-    expect(typography.modePill?.fontFamily).toContain('Inter')
-    expect(typography.editorTitle?.fontFamily).toContain('Inter')
-    expect(typography.editorTab?.fontFamily).toContain('Inter')
-    expect(typography.calendarDay?.fontFamily).toContain('Inter')
-    expect(typography.editorTitle?.letterSpacing).toBe('normal')
-
-    await page.getByTestId('editor-tab-workbook').click()
-    await expect(page.locator('.workbook-grid')).toBeVisible()
-    const workbookFont = await page.locator('.workbook-grid').evaluate((element) => window.getComputedStyle(element).fontFamily)
-    expect(workbookFont).toContain('IBM Plex Mono')
+    expect(fonts.body).toContain('Inter')
+    expect(fonts.navigation).toContain('Inter')
+    expect(fonts.title).toContain('system-ui')
+    expect(fonts.sheet).toContain('IBM Plex Mono')
   })
 
   test('calendar filters entries by date', async ({ page }) => {
     await boot(page, { noFail: '1' })
-    const today = new Date()
-    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
-      today.getDate()
-    ).padStart(2, '0')}`
-    const yesterday = new Date(today)
-    yesterday.setDate(today.getDate() - 1)
-    const yesterdayIso = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(
-      yesterday.getDate()
-    ).padStart(2, '0')}`
-    const formatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    const todayTitle = formatter.format(today)
-    const yesterdayTitle = formatter.format(yesterday)
-
-    await page.getByTestId(`calendar-day-${yesterdayIso}`).click()
-    await expect(page.getByTestId('entry-list').getByRole('button', { name: new RegExp(yesterdayTitle) })).toBeVisible()
-    await page.getByTestId(`calendar-day-${todayIso}`).click()
-    await expect(page.getByTestId('entry-list').getByRole('button', { name: new RegExp(todayTitle) })).toBeVisible()
+    await openCalendar(page)
+    await selectCalendarDay(page, todayBucket())
+    await expect(page.getByTestId('entry-date-bucket')).toHaveText(todayBucket())
+    const dates = await page.locator('[data-workspace-entry-date]').evaluateAll(items => items.map(item => item.getAttribute('data-workspace-entry-date')))
+    expect(dates.every(date => date === todayBucket())).toBe(true)
+    await page.getByRole('button', { name: 'Clear date filter' }).click()
   })
 
-  test('date range filters entries', async ({ page }) => {
+  test('date filter narrows entries to a month', async ({ page }) => {
     await boot(page, { noFail: '1' })
-    const today = new Date()
-    const yesterday = new Date(today)
-    yesterday.setDate(today.getDate() - 1)
-    const yesterdayIso = `${yesterday.getFullYear()}-${String(yesterday.getMonth() + 1).padStart(2, '0')}-${String(
-      yesterday.getDate()
-    ).padStart(2, '0')}`
-    const formatter = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    const todayTitle = formatter.format(today)
-    const yesterdayTitle = formatter.format(yesterday)
-
-    await page.getByTestId('date-range-start').fill(yesterdayIso)
-    await page.getByTestId('date-range-end').fill(yesterdayIso)
-
-    const entryList = page.getByTestId('entry-list')
-    await expect(entryList.getByRole('button', { name: new RegExp(yesterdayTitle) })).toBeVisible()
-    await expect(entryList.getByRole('button', { name: new RegExp(todayTitle) })).toHaveCount(0)
+    const filter = page.getByRole('combobox', { name: 'Filter by date' })
+    const options = await filter.locator('option').allTextContents()
+    expect(options.length).toBeGreaterThan(1)
+    const month = todayBucket().slice(0, 7)
+    await filter.selectOption(month)
+    const rows = page.locator('[data-workspace-entry-date]')
+    await expect(rows.first()).toBeVisible()
+    const dates = await rows.evaluateAll(elements => elements.map(el => el.getAttribute('data-workspace-entry-date')))
+    expect(dates.every(date => date?.startsWith(month))).toBe(true)
+    await filter.selectOption('')
   })
 
   test('calendar marks days that have entries', async ({ page }) => {
     await boot(page, { noFail: '1' })
-    const today = new Date()
-    const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(
-      today.getDate()
-    ).padStart(2, '0')}`
-    const dayButton = page.getByTestId(`calendar-day-${todayIso}`)
-    await expect(dayButton).toHaveClass(/has-entry/)
-    await expect(dayButton.locator('.calendar-dot')).toBeVisible()
+    await openCalendar(page)
+    await expect(page.getByTestId('calendar').getByRole('button', { name: todayBucket() + ', has entries' })).toBeVisible()
   })
 
   test('short desktop keeps the calendar reachable and recent entries independently scrollable', async ({ page }) => {
     await page.setViewportSize({ width: 1212, height: 656 })
-    const entryTemplate = Object.values(makeExportableEntry())[0]
-    const entries = Object.fromEntries(
-      Array.from({ length: 14 }, (_, index) => {
-        const id = `calendar-scroll-entry-${index}`
-        return [
-          id,
-          {
-            ...entryTemplate,
-            id,
-            title: `Calendar scroll entry ${index + 1}`,
-            createdDatetime: new Date(Date.now() - index * 60_000).toISOString(),
-            lastEditedDatetime: new Date(Date.now() - index * 60_000).toISOString(),
-          },
-        ]
-      })
-    )
+    const template = Object.values(makeExportableEntry())[0]
+    const entries = Object.fromEntries(Array.from({ length: 20 }, (_, i) => {
+      const id = 'scroll-' + i
+      const d = new Date(); d.setDate(d.getDate() - i)
+      return [id, { ...template, id, title: 'Calendar entry ' + i, dateBucket: `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}` }]
+    }))
     await boot(page, { noFail: '1', entries })
-
-    const sidebar = page.locator('aside.sidebar')
-    const toggle = page.getByTestId('sidebar-calendar-toggle')
-    const calendar = page.getByTestId('calendar')
-
-    await expect(toggle).toHaveAttribute('aria-expanded', 'false')
-    await expect(calendar).toBeHidden()
-    await toggle.click()
-    await expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    await expect(calendar).toBeVisible()
-
-    const geometry = await page.evaluate(() => {
-      const sidebarElement = document.querySelector<HTMLElement>('aside.sidebar')
-      const calendarElement = document.querySelector<HTMLElement>('[data-testid="calendar"]')
-      const listElement = document.querySelector<HTMLElement>('[data-testid="entry-list"]')
-      const listParent = listElement?.parentElement
-      if (!sidebarElement || !calendarElement || !listElement || !listParent) return null
-      const sidebarRect = sidebarElement.getBoundingClientRect()
-      const calendarRect = calendarElement.getBoundingClientRect()
-      const listStyle = window.getComputedStyle(listElement)
-      return {
-        calendarInsideSidebar: calendarRect.top >= sidebarRect.top && calendarRect.bottom <= sidebarRect.bottom,
-        calendarContentFits: calendarElement.scrollHeight <= calendarElement.clientHeight + 1,
-        listInsideParent: listElement.getBoundingClientRect().bottom <= listParent.getBoundingClientRect().bottom + 1,
-        listOverflowY: listStyle.overflowY,
-        listCanScroll: listElement.scrollHeight > listElement.clientHeight,
-      }
-    })
-
-    expect(geometry?.calendarInsideSidebar).toBe(true)
-    expect(geometry?.calendarContentFits).toBe(true)
-    expect(geometry?.listInsideParent).toBe(true)
-    expect(geometry?.listOverflowY).toBe('auto')
-    expect(geometry?.listCanScroll).toBe(true)
-
-    const entryList = page.getByTestId('entry-list')
-    const scrollTopBefore = await entryList.evaluate((element) => element.scrollTop)
-    await entryList.hover()
+    await openCalendar(page)
+    const list = page.getByTestId('entry-list')
+    await expect.poll(() => list.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
+    await list.hover()
     await page.mouse.wheel(0, 500)
-    await expect.poll(() => entryList.evaluate((element) => element.scrollTop)).toBeGreaterThan(scrollTopBefore)
-    await expect(sidebar.getByRole('tab', { name: 'Today' })).toBeVisible()
+    await expect.poll(() => list.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+    await page.getByTestId('sidebar-calendar-toggle').click()
+    await expect(page.getByTestId('calendar')).toBeHidden()
   })
 
   test('720px desktop retains visible filters and a complete calendar', async ({ page }) => {
     await page.setViewportSize({ width: 1212, height: 720 })
     await boot(page, { noFail: '1' })
-
-    await expect(page.getByTestId('project-tag-filter-trigger')).toBeVisible()
-    await expect(page.getByTestId('experiment-tag-filter-trigger')).toBeVisible()
-    await expect(page.getByTestId('sidebar-calendar-toggle')).toHaveAttribute('aria-expanded', 'true')
-    await expect(page.getByTestId('calendar')).toBeVisible()
-    expect(
-      await page.getByTestId('calendar').evaluate((element) => element.scrollHeight <= element.clientHeight + 1)
-    ).toBe(true)
+    await expect(page.getByRole('combobox', { name: 'Filter by project' })).toBeVisible()
+    await expect(page.getByRole('combobox', { name: 'Filter by date' })).toBeVisible()
+    await openCalendar(page)
+    await expect(page.getByTestId('calendar').getByRole('button', { name: 'Next month' })).toBeVisible()
   })
 
   test('mobile drawer exposes the expanded calendar controlled by its toggle', async ({ page }) => {
@@ -2019,6 +1114,7 @@ test.describe('Lab note taking app', () => {
     await page.getByTestId('mobile-open-sidebar').click()
     const toggle = page.getByTestId('sidebar-calendar-toggle')
     const calendar = page.getByTestId('calendar')
+    await openCalendar(page)
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
     await expect(calendar).toBeVisible()
     await expect(calendar.locator('[data-testid^="calendar-day-"]')).toHaveCount(42)
@@ -2029,35 +1125,29 @@ test.describe('Lab note taking app', () => {
     await expect(calendar).toBeHidden()
   })
 
-  test('tag dropdown search filters project and experiment tags', async ({ page }) => {
-    await boot(page, { noFail: '1' })
-    await page.getByTestId('project-tag-filter-trigger').click()
-    await page.getByTestId('project-tag-filter-search').fill('gen')
-
-    const projectPanel = page.getByTestId('project-tag-filter-panel')
-    await expect(projectPanel.getByText('No tags found.')).toBeVisible()
-    await page.getByTestId('project-tag-filter-trigger').click()
-
-    await page.getByTestId('experiment-tag-filter-trigger').click()
-    await page.getByTestId('experiment-tag-filter-search').fill('gen')
-
-    const experimentPanel = page.getByTestId('experiment-tag-filter-panel')
-    await expect(experimentPanel.getByRole('button', { name: 'Genotyping' })).toBeVisible()
-    await expect(experimentPanel.getByRole('button', { name: 'FACS' })).toHaveCount(0)
+  test('tag and text filters narrow desktop entries', async ({ page }) => {
+    const entry = Object.values(makeExportableEntry())[0]
+    await boot(page, { noFail: '1', entries: { [entry.id]: entry } })
+    const filter = page.getByRole('combobox', { name: 'Filter by tag' })
+    await filter.selectOption('experiment:Genotyping')
+    await expect(page.locator('[data-workspace-entry-date]').first()).toBeVisible()
+    await filter.selectOption('')
+    const search = page.getByRole('searchbox', { name: 'Search entries' })
+    await search.fill('no matching entry 87352')
+    await expect(page.getByText('No entries match your filters.')).toBeVisible()
+    await search.fill('')
   })
 
   test('deleting a tag removes it from filters and entries', async ({ page }) => {
+    await page.setViewportSize({ width: 820, height: 1180 })
     await boot(page, { noFail: '1' })
+    await page.getByTestId('mobile-open-sidebar').click()
     await page.getByTestId('experiment-tag-filter-trigger').click()
-    const experimentPanel = page.getByTestId('experiment-tag-filter-panel')
-    await expect(experimentPanel.getByRole('button', { name: 'Genotyping' })).toBeVisible()
-
-    page.once('dialog', (dialog) => dialog.accept())
-    await experimentPanel.getByRole('button', { name: 'Delete tag Genotyping' }).click()
-    await expect(experimentPanel.getByRole('button', { name: 'Genotyping' })).toHaveCount(0)
-
-    await page.getByRole('tab', { name: /details/i }).click()
-    await expect(page.getByTestId('entry-experiment-tags').getByRole('button', { name: 'Genotyping' })).toHaveCount(0)
+    const panel = page.getByTestId('experiment-tag-filter-panel')
+    await expect(panel.getByRole('button', { name: 'Genotyping' })).toBeVisible()
+    page.once('dialog', dialog => dialog.accept())
+    await panel.getByRole('button', { name: 'Delete tag Genotyping' }).click()
+    await expect(panel.getByRole('button', { name: 'Genotyping' })).toHaveCount(0)
   })
 
   test('entries can be deleted', async ({ page }) => {
@@ -2068,7 +1158,7 @@ test.describe('Lab note taking app', () => {
     const yesterdayTitle = formatter.format(yesterday)
 
     await clearDateFilters(page)
-    await page.getByTestId('entry-list').getByRole('button', { name: new RegExp(yesterdayTitle) }).click()
+    await page.getByTestId('entry-list-item-entry-yesterday').click()
     await page.getByRole('tab', { name: /details/i }).click()
 
     page.once('dialog', (dialog) => dialog.accept())

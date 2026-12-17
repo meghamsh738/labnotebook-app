@@ -1,5 +1,4 @@
 import type { Attachment, Entry, Experiment, Project, Protocol } from './domain/types'
-import { resolveGoogleAccountStorageScope, type GoogleAccountProfile } from './sync/connectedSync'
 import type { JournalSnapshot } from './sync/dataCore'
 import { JOURNAL_DB_NAME, JOURNAL_STORES, journalDbNameForScope } from './sync/repositories'
 import { getCachedFileReadonly } from './idb'
@@ -94,31 +93,9 @@ export async function readCachedNotebookSources(storage: Storage): Promise<Cache
     candidates.set(id, {
       id,
       accountScope,
-      label: 'Saved account notes',
+      label: 'Older saved notes',
       prefix: `labnote.account.${accountScope}.`,
     })
-  }
-
-  const storedConnection = parseStored<{ connectedAccount?: GoogleAccountProfile } | null>(
-    storage,
-    'labnote.connected.googleDrive',
-    null
-  )
-  const account = storedConnection?.connectedAccount
-  const storedScope = resolveGoogleAccountStorageScope(account)
-  if (storedScope) {
-    const id = `account:${storedScope}`
-    if (!candidates.has(id)) {
-      candidates.set(id, {
-        id,
-        accountScope: storedScope,
-        label: account?.email ? `Saved notes for ${account.email}` : 'Saved account notes',
-        prefix: `labnote.account.${storedScope}.`,
-      })
-    } else if (account?.email) {
-      const existing = candidates.get(id)
-      if (existing) existing.label = `Saved notes for ${account.email}`
-    }
   }
 
   const sources: CachedNotebookSource[] = []

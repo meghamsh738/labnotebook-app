@@ -241,7 +241,6 @@ export interface Attachment {
   mimeType?: string
   sha256?: string
   cacheKey?: string
-  driveFileId?: string
   portablePackage?: {
     system: 'qPCR analysis' | 'cDNA Calculator' | 'ELISA analysis' | 'qPCR Planner'
     id?: string
@@ -254,7 +253,7 @@ export interface Attachment {
   updatedAt?: string
 }
 
-export type SyncProviderKind = 'google-drive'
+export type SyncProviderKind = 'local'
 
 export type DevicePlatform = 'desktop' | 'mobile' | 'tablet' | 'web'
 
@@ -307,7 +306,6 @@ export interface FileBoxItem {
   status: FileBoxStatus
   createdAt: string
   updatedAt: string
-  driveFileId?: string
   localObjectUrl?: string
   lastError?: string
 }
@@ -331,7 +329,6 @@ export interface TransferRecord {
   createdAt: string
   updatedAt: string
   completedAt?: string
-  driveFileId?: string
   lastError?: string
 }
 
